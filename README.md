@@ -4,7 +4,7 @@ Chaos theory and nonlinear dynamics for Rust: Lyapunov exponents, fractal dimens
 
 ## What This Does
 
-This crate gives you the mathematical tools to analyze deterministic chaos. Feed it a dynamical system (a map or a flow), and it will tell you whether it's chaotic, measure how chaotic, characterize the attractor's geometry, detect bifurcation points, and produce fractal imagery. It also includes a higher-level "agent unpredictability" module that takes a raw time series and returns a scored report—useful for quantifying how unpredictable an agent's behavior is.
+This crate gives you the mathematical tools to analyze deterministic chaos. Feed it a dynamical system (a map or a flow), and it will tell you whether its Lyapunov exponent is positive, measure it, characterize the attractor's geometry, detect bifurcation points, and produce fractal imagery. It also includes a higher-level "agent unpredictability" module that takes a raw time series and returns a scored report—useful for quantifying how unpredictable an agent's behavior is.
 
 The library covers nine modules:
 
@@ -12,7 +12,7 @@ The library covers nine modules:
 |---|---|
 | `sensitivity` | Lyapunov exponents (1-D maps, n-D maps, continuous flows), Kaplan-Yorke dimension |
 | `fractal_dimension` | Box-counting, correlation (Grassberger-Procaccia), information dimension |
-| `bifurcation` | Bifurcation detection and classification (saddle-node, transcritical, pitchfork, Hopf, period-doubling) |
+| `bifurcation` | Bifurcation detection and classification (onset and end of chaos in 1-D maps, Hopf, and classification from derivatives) |
 | `attractors` | Integrators for Lorenz, Rössler, Hénon-Heiles, Chua's circuit, and the Hénon map |
 | `poincare` | Poincaré sections (directional and bidirectional) and return maps |
 | `symbolic` | Partition encoding, shift spaces, topological entropy, Shannon entropy rate |
@@ -20,17 +20,24 @@ The library covers nine modules:
 | `fractal_gen` | Mandelbrot set, Julia sets, Burning Ship fractal (point tests and grids) |
 | `agent_unpredictability` | Time-series Lyapunov estimation, behavioral regime classification, unpredictability scores |
 
-**59 tests** across all modules.
 
 ## Key Idea
 
 Chaos is deterministic but unpredictable. This crate operationalizes that paradox: Lyapunov exponents quantify exponential divergence of nearby trajectories; fractal dimensions measure the geometry of strange attractors; symbolic dynamics reduces continuous orbits to discrete sequences whose entropy bounds predictability. Every function is pure (no side effects, no global state), making it straightforward to compose analyses.
 
+## What it cannot tell you
+
+- The time-series exponent looks at how near states move apart in one step. It cannot tell chaos from noise. It reports chaos only above 0.1 nats per step, and gives NaN when there are too few near states.
+- An answer that is not known is NaN, or `None` for grids and bifurcation searches, or an empty trajectory past `MAX_STEPS`.
+- `detect_bifurcations_1d` sees only where the exponent changes sign, not period doublings or fixed-point bifurcations.
+- The behaviour regime is fixed point, periodic, chaotic or unknown. `Quasiperiodic` is never returned.
+- `in_set` means "did not escape within `max_iter`".
+
 ## Install
 
 ```toml
 [dependencies]
-lau-chaos-theory = "0.1.0"
+lau-chaos-theory = "0.2"
 ```
 
 Requires **Rust 2021 edition**. Dependencies:
@@ -70,7 +77,7 @@ use lau_chaos_theory::detect_bifurcations_1d;
 let map   = |r: f64, x: f64| r * x * (1.0 - x);
 let deriv = |r: f64, x: f64| r * (1.0 - 2.0 * x);
 
-let bifs = detect_bifurcations_1d(map, deriv, (2.5, 4.0), 200, 5000, 0.1);
+let bifs = detect_bifurcations_1d(map, deriv, (2.5, 4.0), 200, 5000, 0.1).unwrap();
 for b in &bifs {
     println!("{:?} at r = {:.4}: {}", b.bif_type, b.parameter, b.description);
 }
@@ -81,7 +88,7 @@ for b in &bifs {
 ```rust
 use lau_chaos_theory::mandelbrot_grid;
 
-let grid = mandelbrot_grid((-2.0, 1.0), (-1.5, 1.5), 800, 800, 256);
+let grid = mandelbrot_grid((-2.0, 1.0), (-1.5, 1.5), 800, 800, 256).unwrap();
 // grid[row][col] = Some(escape_iter) if escaped, None if in set
 ```
 
@@ -90,7 +97,10 @@ let grid = mandelbrot_grid((-2.0, 1.0), (-1.5, 1.5), 800, 800, 256);
 ```rust
 use lau_chaos_theory::{analyze_scalar_unpredictability, build_agent_profile};
 
-let series: Vec<f64> = /* your time series */;
+// your time series; here the logistic map
+let mut x = 0.3;
+let series: Vec<f64> = (0..1000).map(|_| { x = 3.9 * x * (1.0 - x); x }).collect();
+let series_mean = series.iter().sum::<f64>() / series.len() as f64;
 let report = analyze_scalar_unpredictability(&series, vec![series_mean]);
 println!("Chaotic? {}  Score: {:.3}", report.is_chaotic, report.unpredictability_score);
 
@@ -123,9 +133,9 @@ println!("Regime: {:?}", profile.behavioral_regime);
 
 | Function | Signature | Returns |
 |---|---|---|
-| `detect_bifurcations_1d` | `(map, deriv, param_range, steps, n_iter, x0) -> Vec<BifurcationPoint>` | Scans for LE sign changes |
+| `detect_bifurcations_1d` | `(map, deriv, param_range, steps, n_iter, x0) -> Option<Vec<BifurcationPoint>>` | Scans for LE sign changes |
 | `classify_bifurcation` | `(eigenvalue, second_deriv, param_deriv) -> BifurcationType` | Classifies by eigenvalue/curvature |
-| `detect_hopf_bifurcation` | `(system, param_range, steps) -> Vec<BifurcationPoint>` | Detects Hopf in 2-D systems |
+| `detect_hopf_bifurcation` | `(system, param_range, steps) -> Option<Vec<BifurcationPoint>>` | Detects Hopf in 2-D systems |
 
 `BifurcationType`: `SaddleNode`, `Transcritical`, `Pitchfork`, `Hopf`, `PeriodDoubling`, `Unknown`.
 
@@ -169,7 +179,7 @@ All integrators use RK4. Params implement `Default` with canonical chaotic value
 | `FEIGENBAUM_ALPHA` (2.5029…) | Second Feigenbaum constant |
 | `logistic_bifurcation_points(r_min, r_max, resolution)` | Finds cascade bifurcation values |
 | `estimate_feigenbaum_delta(&[f64])` | Computes δ from bifurcation-point list |
-| `verify_feigenbaum_delta()` | Verifies δ from known logistic points |
+| `verify_feigenbaum_delta()` | Computes δ from three published logistic points |
 | `superstable_parameter(period_power)` | Finds r where 2ⁿ-orbit is superstable |
 
 ### Fractal Generation (`fractal_gen`)
@@ -179,8 +189,8 @@ All integrators use RK4. Params implement `Default` with canonical chaotic value
 | `mandelbrot(c_re, c_im, max_iter)` | Point test → `FractalResult` |
 | `julia(z_re, z_im, c_re, c_im, max_iter)` | Point test → `FractalResult` |
 | `burning_ship(c_re, c_im, max_iter)` | Point test → `FractalResult` |
-| `mandelbrot_grid(x_range, y_range, w, h, max_iter)` | Grid of escape times |
-| `julia_grid(c_re, c_im, x_range, y_range, w, h, max_iter)` | Grid of escape times |
+| `mandelbrot_grid(x_range, y_range, w, h, max_iter)` | Grid of escape times, or `None` if too large |
+| `julia_grid(c_re, c_im, x_range, y_range, w, h, max_iter)` | Grid of escape times, or `None` if too large |
 
 `FractalResult { in_set, iterations, smooth_escape }` — smooth escape uses the normalized iteration count for band-free coloring.
 

@@ -7,6 +7,9 @@ use std::collections::HashMap;
 /// Given a set of points, estimates D_box = lim( ln N(ε) / ln(1/ε) )
 /// Uses multiple box sizes and linear regression on log-log scale.
 pub fn box_counting_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
+    if points.is_empty() || !usable(points, scales) {
+        return f64::NAN;
+    }
     let mut log_inv_scale: Vec<f64> = Vec::new();
     let mut log_count: Vec<f64> = Vec::new();
 
@@ -26,7 +29,7 @@ pub fn box_counting_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
     }
 
     if log_inv_scale.len() < 2 {
-        return 0.0;
+        return f64::NAN;
     }
 
     linear_regression(&log_inv_scale, &log_count)
@@ -38,7 +41,9 @@ pub fn box_counting_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
 /// D_corr = lim ln C(ε) / ln(ε)
 pub fn correlation_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
     let n = points.len();
-    if n < 2 { return 0.0; }
+    if n < 2 || !usable(points, scales) {
+        return f64::NAN;
+    }
 
     let mut log_eps: Vec<f64> = Vec::new();
     let mut log_corr: Vec<f64> = Vec::new();
@@ -65,7 +70,7 @@ pub fn correlation_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
     }
 
     if log_eps.len() < 2 {
-        return 0.0;
+        return f64::NAN;
     }
 
     linear_regression(&log_eps, &log_corr)
@@ -76,8 +81,10 @@ pub fn correlation_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
 /// D_1 = lim Σ p_i ln(1/p_i) / ln(1/ε)
 /// where p_i is the probability of a point landing in box i.
 pub fn information_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
+    if points.len() < 2 || !usable(points, scales) {
+        return f64::NAN;
+    }
     let n = points.len() as f64;
-
     let mut log_inv_scale: Vec<f64> = Vec::new();
     let mut entropy: Vec<f64> = Vec::new();
 
@@ -97,17 +104,25 @@ pub fn information_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
             })
             .sum();
 
-        if h > 0.0 {
+        if h >= 0.0 {
             log_inv_scale.push((1.0 / eps).ln());
             entropy.push(h);
         }
     }
 
     if log_inv_scale.len() < 2 {
-        return 0.0;
+        return f64::NAN;
     }
 
     linear_regression(&log_inv_scale, &entropy)
+}
+
+/// Finite points and at least one positive scale, with box numbers that fit.
+fn usable(points: &[(f64, f64)], scales: &[f64]) -> bool {
+    let fits = |v: f64| v.abs() < 9e15;
+    scales.iter().filter(|&&e| e > 0.0 && e.is_finite()).all(|&e| {
+        points.iter().all(|&(x, y)| fits(x / e) && fits(y / e))
+    }) && scales.iter().all(|e| e.is_finite())
 }
 
 /// Simple linear regression: returns slope of y ~ x.
@@ -122,7 +137,11 @@ fn linear_regression(x: &[f64], y: &[f64]) -> f64 {
         num += dx * (y[i] - my);
         den += dx * dx;
     }
-    if den.abs() < 1e-15 { 0.0 } else { num / den }
+    if den.abs() < 1e-15 {
+        f64::NAN
+    } else {
+        num / den
+    }
 }
 
 #[cfg(test)]

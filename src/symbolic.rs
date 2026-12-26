@@ -13,7 +13,8 @@ impl Partition {
     /// Create a new partition from sorted boundaries.
     pub fn new(boundaries: Vec<f64>) -> Self {
         let mut b = boundaries;
-        b.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        b.retain(|x| !x.is_nan());
+        b.sort_by(|a, b| a.total_cmp(b));
         Self { boundaries: b }
     }
 
@@ -62,9 +63,13 @@ impl ShiftSpace {
 
     /// Count allowed transitions for a given symbol.
     pub fn allowed_transitions(&self, from: usize) -> usize {
-        (0..self.n_symbols)
-            .filter(|&to| self.is_allowed(from, to))
-            .count()
+        let barred: std::collections::HashSet<usize> = self
+            .forbidden
+            .iter()
+            .filter(|&&(f, t)| f == from && t < self.n_symbols)
+            .map(|&(_, t)| t)
+            .collect();
+        self.n_symbols - barred.len()
     }
 }
 
@@ -73,7 +78,9 @@ impl ShiftSpace {
 /// Uses the formula: h_top ≈ lim ln(N(n)) / n where N(n) is the number of
 /// distinct n-blocks. We estimate from finite data.
 pub fn topological_entropy(sequence: &[usize], block_size: usize) -> f64 {
-    if sequence.len() < block_size { return 0.0; }
+    if block_size == 0 || sequence.len() < block_size {
+        return f64::NAN;
+    }
 
     let mut blocks = std::collections::HashSet::new();
     for i in 0..=(sequence.len() - block_size) {
@@ -89,7 +96,9 @@ pub fn topological_entropy(sequence: &[usize], block_size: usize) -> f64 {
 /// Compute the Shannon entropy rate from a symbolic sequence.
 pub fn shannon_entropy_rate(sequence: &[usize]) -> f64 {
     use std::collections::HashMap;
-    if sequence.len() < 2 { return 0.0; }
+    if sequence.len() < 2 {
+        return f64::NAN;
+    }
 
     let mut transitions: HashMap<(usize, usize), usize> = HashMap::new();
     let mut from_counts: HashMap<usize, usize> = HashMap::new();
@@ -106,7 +115,9 @@ pub fn shannon_entropy_rate(sequence: &[usize]) -> f64 {
         let total = from_counts[from];
         if *count > 0 && total > 0 {
             let p = *count as f64 / total as f64;
-            h -= p * p.ln();
+            // Weight each row by how often its state occurs.
+            let weight = total as f64 / (sequence.len() - 1) as f64;
+            h -= weight * p * p.ln();
         }
     }
 
@@ -145,8 +156,8 @@ mod tests {
         assert_eq!(symbols.len(), 100);
         assert!(symbols.iter().all(|&s| s <= 1));
         // For r=4, should see both symbols
-        assert!(symbols.iter().any(|&s| s == 0));
-        assert!(symbols.iter().any(|&s| s == 1));
+        assert!(symbols.contains(&0));
+        assert!(symbols.contains(&1));
     }
 
     #[test]

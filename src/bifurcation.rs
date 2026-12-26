@@ -10,6 +10,8 @@ pub enum BifurcationType {
     Pitchfork,
     Hopf,
     PeriodDoubling,
+    /// The Lyapunov exponent turned positive.
+    OnsetOfChaos,
     Unknown,
 }
 
@@ -32,12 +34,19 @@ pub fn detect_bifurcations_1d<F, DF>(
     steps: usize,
     n_iterations: usize,
     x0: f64,
-) -> Vec<BifurcationPoint>
+) -> Option<Vec<BifurcationPoint>>
 where
     F: Fn(f64, f64) -> f64,   // map(r, x) -> x'
     DF: Fn(f64, f64) -> f64,  // deriv(r, x) -> f'(x)
 {
     let (r_min, r_max) = param_range;
+    if !usable_range(param_range, steps)
+        || n_iterations == 0
+        || steps.saturating_mul(n_iterations) > 1_000_000_000
+        || !x0.is_finite()
+    {
+        return None;
+    }
     let dr = (r_max - r_min) / steps as f64;
     let mut bifurcations = Vec::new();
 
@@ -51,7 +60,7 @@ where
             if prev_le <= 0.0 && le > 0.0 {
                 bifurcations.push(BifurcationPoint {
                     parameter: r - dr * 0.5,
-                    bif_type: BifurcationType::PeriodDoubling,
+                    bif_type: BifurcationType::OnsetOfChaos,
                     description: format!("Transition to chaos at r={:.4}", r - dr * 0.5),
                 });
             } else if prev_le > 0.0 && le <= 0.0 {
@@ -65,7 +74,11 @@ where
         prev_le = le;
     }
 
-    bifurcations
+    Some(bifurcations)
+}
+
+fn usable_range((lo, hi): (f64, f64), steps: usize) -> bool {
+    lo < hi && (hi - lo).is_finite() && (1..=1_000_000).contains(&steps)
 }
 
 fn compute_le_1d<F, DF>(map: F, deriv: DF, r: f64, x0: f64, n: usize) -> f64
@@ -78,9 +91,7 @@ where
     let transient = n / 5;
     for i in 0..(n + transient) {
         let d = deriv(r, x);
-        if d.abs() > 1e-30 {
-            sum += d.abs().ln();
-        }
+        sum += d.abs().max(f64::MIN_POSITIVE).ln();
         x = map(r, x);
         if !x.is_finite() {
             return f64::NAN;
@@ -102,13 +113,19 @@ pub fn classify_bifurcation(
     parameter_deriv: f64,
 ) -> BifurcationType {
     if (eigenvalue - 1.0).abs() < 0.1 {
-        // Eigenvalue passes through +1
-        if second_deriv.abs() < 0.1 && parameter_deriv.abs() > 0.1 {
-            BifurcationType::Transcritical
-        } else if second_deriv.abs() < 0.1 {
+        // Eigenvalue passes through +1: the normal forms differ in df/dr and d2f/dx2
+        let curved = second_deriv.abs() >= 0.1;
+        let driven = parameter_deriv.abs() >= 0.1;
+        if !second_deriv.is_finite() || !parameter_deriv.is_finite() {
+            BifurcationType::Unknown
+        } else if curved && driven {
             BifurcationType::SaddleNode
-        } else {
+        } else if curved {
+            BifurcationType::Transcritical
+        } else if !driven {
             BifurcationType::Pitchfork
+        } else {
+            BifurcationType::Unknown
         }
     } else if (eigenvalue + 1.0).abs() < 0.1 {
         // Eigenvalue passes through -1 => period doubling
@@ -125,14 +142,16 @@ pub fn detect_hopf_bifurcation<F>(
     system: F,
     param_range: (f64, f64),
     steps: usize,
-) -> Vec<BifurcationPoint>
+) -> Option<Vec<BifurcationPoint>>
 where
     F: Fn(f64) -> ([f64; 2], [[f64; 2]; 2]), // r -> (fixed_point, jacobian)
 {
     let (r_min, r_max) = param_range;
+    if !usable_range(param_range, steps) {
+        return None;
+    }
     let dr = (r_max - r_min) / steps as f64;
     let mut bifurcations = Vec::new();
-
     let mut prev_real_part: Option<f64> = None;
 
     for i in 0..=steps {
@@ -144,11 +163,7 @@ where
         let det = jac[0][0] * jac[1][1] - jac[0][1] * jac[1][0];
         let disc = trace * trace - 4.0 * det;
 
-        let real_part = if disc >= 0.0 {
-            trace / 2.0
-        } else {
-            trace / 2.0 // real part of complex eigenvalues
-        };
+        let real_part = trace / 2.0;
 
         if let Some(prev) = prev_real_part {
             // Detect when real part crosses zero with complex eigenvalues (disc < 0)
@@ -160,10 +175,11 @@ where
                 });
             }
         }
-        prev_real_part = Some(real_part);
+        // Only a complex pair counts as the "before" side of a crossing.
+        prev_real_part = (disc < 0.0).then_some(real_part);
     }
 
-    bifurcations
+    Some(bifurcations)
 }
 
 #[cfg(test)]
@@ -174,15 +190,16 @@ mod tests {
     fn test_logistic_bifurcation_detection() {
         let map = |r: f64, x: f64| r * x * (1.0 - x);
         let deriv = |r: f64, x: f64| r * (1.0 - 2.0 * x);
-        let bifs = detect_bifurcations_1d(map, deriv, (2.5, 4.0), 200, 5000, 0.1);
+        let bifs = detect_bifurcations_1d(map, deriv, (2.5, 4.0), 200, 5000, 0.1).unwrap();
         // Should detect transitions near r ≈ 3.57 (onset of chaos)
         assert!(!bifs.is_empty(), "Should detect bifurcations in logistic map");
     }
 
     #[test]
     fn test_classify_saddle_node() {
-        let btype = classify_bifurcation(1.0, 1.0, 0.0);
-        assert_eq!(btype, BifurcationType::Pitchfork);
+        // x + r - x^2
+        let btype = classify_bifurcation(1.0, -2.0, 1.0);
+        assert_eq!(btype, BifurcationType::SaddleNode);
     }
 
     #[test]
@@ -193,7 +210,8 @@ mod tests {
 
     #[test]
     fn test_classify_transcritical() {
-        let btype = classify_bifurcation(1.0, 0.0, 1.0);
+        // (1 + r) x - x^2
+        let btype = classify_bifurcation(1.0, -2.0, 0.0);
         assert_eq!(btype, BifurcationType::Transcritical);
     }
 
@@ -207,7 +225,7 @@ mod tests {
             let jac = [[r, -1.0], [1.0, r]];
             (fp, jac)
         };
-        let bifs = detect_hopf_bifurcation(system, (-1.0, 1.0), 200);
+        let bifs = detect_hopf_bifurcation(system, (-1.0, 1.0), 200).unwrap();
         assert_eq!(bifs.len(), 1);
         assert_eq!(bifs[0].bif_type, BifurcationType::Hopf);
         assert!((bifs[0].parameter).abs() < 0.05, "Hopf should be near 0, got {}", bifs[0].parameter);

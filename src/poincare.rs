@@ -15,7 +15,12 @@ pub fn poincare_section<const N: usize>(
         let v0 = dot(&trajectory[i - 1], section_fn) - offset;
         let v1 = dot(&trajectory[i], section_fn) - offset;
 
-        if v0 * v1 < 0.0 {
+        // A sample lying exactly on the section counts if the path goes through.
+        let through = v1 == 0.0
+            && trajectory
+                .get(i + 1)
+                .is_some_and(|next| v0 * (dot(next, section_fn) - offset) < 0.0);
+        if v0 * v1 < 0.0 || through {
             // Linear interpolation to find crossing
             let t = v0 / (v0 - v1);
             let mut crossing = [0.0f64; N];
@@ -67,7 +72,10 @@ pub fn poincare_section_directed<const N: usize>(
 
 /// Build a return map from Poincaré section data: maps successive intersection values.
 pub fn return_map(crossings: &[[f64; 2]], component: usize) -> Vec<(f64, f64)> {
-    let vals: Vec<f64> = crossings.iter().map(|c| c[component]).collect();
+    let vals: Vec<f64> = crossings
+        .iter()
+        .filter_map(|c| c.get(component).copied())
+        .collect();
     let mut map = Vec::new();
     for i in 1..vals.len() {
         map.push((vals[i - 1], vals[i]));
@@ -135,7 +143,7 @@ mod tests {
         let section_fn = [0.0, 1.0];
         let crossings = poincare_section_directed(&traj, &section_fn, 0.0, true);
         // Should get roughly n*dt/(2π) ≈ 1.59 crossings
-        assert!(crossings.len() >= 1, "Should detect periodic crossing");
+        assert!(!crossings.is_empty(), "Should detect periodic crossing");
         for c in &crossings {
             assert!((c[0] - 1.0).abs() < 0.05, "x should be ~1 at y=0 crossing, got {}", c[0]);
         }
