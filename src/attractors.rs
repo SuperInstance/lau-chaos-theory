@@ -1,6 +1,6 @@
 //! Strange attractors: Lorenz, Rössler, Hénon-Heiles, Chua's circuit.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Longest trajectory. Asking for more gives an empty one.
 pub const MAX_STEPS: usize = 10_000_000;
@@ -15,7 +15,11 @@ pub struct LorenzParams {
 
 impl Default for LorenzParams {
     fn default() -> Self {
-        Self { sigma: 10.0, rho: 28.0, beta: 8.0 / 3.0 }
+        Self {
+            sigma: 10.0,
+            rho: 28.0,
+            beta: 8.0 / 3.0,
+        }
     }
 }
 
@@ -33,13 +37,19 @@ pub fn lorenz_integrate(
     for _ in 0..steps {
         let k1 = lorenz_rhs(sigma, rho, beta, &state);
         let mut s2 = state;
-        for i in 0..3 { s2[i] += dt * 0.5 * k1[i]; }
+        for i in 0..3 {
+            s2[i] += dt * 0.5 * k1[i];
+        }
         let k2 = lorenz_rhs(sigma, rho, beta, &s2);
         let mut s3 = state;
-        for i in 0..3 { s3[i] += dt * 0.5 * k2[i]; }
+        for i in 0..3 {
+            s3[i] += dt * 0.5 * k2[i];
+        }
         let k3 = lorenz_rhs(sigma, rho, beta, &s3);
         let mut s4 = state;
-        for i in 0..3 { s4[i] += dt * k3[i]; }
+        for i in 0..3 {
+            s4[i] += dt * k3[i];
+        }
         let k4 = lorenz_rhs(sigma, rho, beta, &s4);
 
         for i in 0..3 {
@@ -69,7 +79,11 @@ pub struct RosslerParams {
 
 impl Default for RosslerParams {
     fn default() -> Self {
-        Self { a: 0.2, b: 0.2, c: 5.7 }
+        Self {
+            a: 0.2,
+            b: 0.2,
+            c: 5.7,
+        }
     }
 }
 
@@ -87,13 +101,19 @@ pub fn rossler_integrate(
     for _ in 0..steps {
         let k1 = rossler_rhs(a, b, c, &state);
         let mut s2 = state;
-        for i in 0..3 { s2[i] += dt * 0.5 * k1[i]; }
+        for i in 0..3 {
+            s2[i] += dt * 0.5 * k1[i];
+        }
         let k2 = rossler_rhs(a, b, c, &s2);
         let mut s3 = state;
-        for i in 0..3 { s3[i] += dt * 0.5 * k2[i]; }
+        for i in 0..3 {
+            s3[i] += dt * 0.5 * k2[i];
+        }
         let k3 = rossler_rhs(a, b, c, &s3);
         let mut s4 = state;
-        for i in 0..3 { s4[i] += dt * k3[i]; }
+        for i in 0..3 {
+            s4[i] += dt * k3[i];
+        }
         let k4 = rossler_rhs(a, b, c, &s4);
 
         for i in 0..3 {
@@ -106,11 +126,7 @@ pub fn rossler_integrate(
 }
 
 fn rossler_rhs(a: f64, b: f64, c: f64, s: &[f64; 3]) -> [f64; 3] {
-    [
-        -s[1] - s[2],
-        s[0] + a * s[1],
-        b + s[2] * (s[0] - c),
-    ]
+    [-s[1] - s[2], s[0] + a * s[1], b + s[2] * (s[0] - c)]
 }
 
 /// Hénon-Heiles system (Hamiltonian system with chaotic behavior).
@@ -140,13 +156,19 @@ pub fn henon_heiles_integrate(
     for _ in 0..steps {
         let k1 = hh_rhs(lambda, &state);
         let mut s2 = state;
-        for i in 0..4 { s2[i] += dt * 0.5 * k1[i]; }
+        for i in 0..4 {
+            s2[i] += dt * 0.5 * k1[i];
+        }
         let k2 = hh_rhs(lambda, &s2);
         let mut s3 = state;
-        for i in 0..4 { s3[i] += dt * 0.5 * k2[i]; }
+        for i in 0..4 {
+            s3[i] += dt * 0.5 * k2[i];
+        }
         let k3 = hh_rhs(lambda, &s3);
         let mut s4 = state;
-        for i in 0..4 { s4[i] += dt * k3[i]; }
+        for i in 0..4 {
+            s4[i] += dt * k3[i];
+        }
         let k4 = hh_rhs(lambda, &s4);
 
         for i in 0..4 {
@@ -160,7 +182,10 @@ pub fn henon_heiles_integrate(
 
 fn hh_rhs(lambda: f64, s: &[f64; 4]) -> [f64; 4] {
     // x, y, px, py
-    let x = s[0]; let y = s[1]; let px = s[2]; let py = s[3];
+    let x = s[0];
+    let y = s[1];
+    let px = s[2];
+    let py = s[3];
     [
         px,
         py,
@@ -180,7 +205,12 @@ pub struct ChuaParams {
 
 impl Default for ChuaParams {
     fn default() -> Self {
-        Self { alpha: 15.6, beta: 28.0, m0: -1.143, m1: -0.714 }
+        Self {
+            alpha: 15.6,
+            beta: 28.0,
+            m0: -1.143,
+            m1: -0.714,
+        }
     }
 }
 
@@ -191,26 +221,32 @@ fn chua_nonlinearity(x: f64, m0: f64, m1: f64) -> f64 {
 }
 
 /// Integrate Chua's circuit using RK4.
-pub fn chua_integrate(
-    params: &ChuaParams,
-    x0: [f64; 3],
-    dt: f64,
-    steps: usize,
-) -> Vec<[f64; 3]> {
-    let ChuaParams { alpha, beta, m0, m1 } = *params;
+pub fn chua_integrate(params: &ChuaParams, x0: [f64; 3], dt: f64, steps: usize) -> Vec<[f64; 3]> {
+    let ChuaParams {
+        alpha,
+        beta,
+        m0,
+        m1,
+    } = *params;
     let mut state = x0;
     let mut trajectory = Vec::with_capacity(steps);
 
     for _ in 0..steps {
         let k1 = chua_rhs(alpha, beta, m0, m1, &state);
         let mut s2 = state;
-        for i in 0..3 { s2[i] += dt * 0.5 * k1[i]; }
+        for i in 0..3 {
+            s2[i] += dt * 0.5 * k1[i];
+        }
         let k2 = chua_rhs(alpha, beta, m0, m1, &s2);
         let mut s3 = state;
-        for i in 0..3 { s3[i] += dt * 0.5 * k2[i]; }
+        for i in 0..3 {
+            s3[i] += dt * 0.5 * k2[i];
+        }
         let k3 = chua_rhs(alpha, beta, m0, m1, &s3);
         let mut s4 = state;
-        for i in 0..3 { s4[i] += dt * k3[i]; }
+        for i in 0..3 {
+            s4[i] += dt * k3[i];
+        }
         let k4 = chua_rhs(alpha, beta, m0, m1, &s4);
 
         for i in 0..3 {
@@ -224,11 +260,7 @@ pub fn chua_integrate(
 
 fn chua_rhs(alpha: f64, beta: f64, m0: f64, m1: f64, s: &[f64; 3]) -> [f64; 3] {
     let h = chua_nonlinearity(s[0], m0, m1);
-    [
-        alpha * (s[1] - s[0] - h),
-        s[0] - s[1] + s[2],
-        -beta * s[1],
-    ]
+    [alpha * (s[1] - s[0] - h), s[0] - s[1] + s[2], -beta * s[1]]
 }
 
 /// Hénon map (discrete 2D attractor).
@@ -242,7 +274,9 @@ pub fn henon_map(a: f64, b: f64, x0: [f64; 2], n: usize) -> Vec<[f64; 2]> {
         let xn = 1.0 - a * state[0] * state[0] + b * state[1];
         let yn = state[0];
         state = [xn, yn];
-        if !state[0].is_finite() { break; }
+        if !state[0].is_finite() {
+            break;
+        }
         trajectory.push(state);
     }
     trajectory
@@ -260,7 +294,11 @@ mod tests {
         for s in &traj {
             assert!(s[0].abs() < 50.0, "x should be bounded, got {}", s[0]);
             assert!(s[1].abs() < 50.0, "y should be bounded, got {}", s[1]);
-            assert!(s[2] < 60.0 && s[2] > -5.0, "z should be bounded, got {}", s[2]);
+            assert!(
+                s[2] < 60.0 && s[2] > -5.0,
+                "z should be bounded, got {}",
+                s[2]
+            );
         }
     }
 
@@ -270,13 +308,20 @@ mod tests {
         let t1 = lorenz_integrate(&params, [1.0, 1.0, 1.0], 0.01, 5000);
         let t2 = lorenz_integrate(&params, [1.0 + 1e-10, 1.0, 1.0], 0.01, 5000);
         // After some time, trajectories should diverge
-        let d_start = ((t1[100][0] - t2[100][0]).powi(2) +
-                       (t1[100][1] - t2[100][1]).powi(2) +
-                       (t1[100][2] - t2[100][2]).powi(2)).sqrt();
-        let d_end = ((t1[4999][0] - t2[4999][0]).powi(2) +
-                     (t1[4999][1] - t2[4999][1]).powi(2) +
-                     (t1[4999][2] - t2[4999][2]).powi(2)).sqrt();
-        assert!(d_end > d_start * 100.0, "Should show sensitivity: d_start={:.6}, d_end={:.6}", d_start, d_end);
+        let d_start = ((t1[100][0] - t2[100][0]).powi(2)
+            + (t1[100][1] - t2[100][1]).powi(2)
+            + (t1[100][2] - t2[100][2]).powi(2))
+        .sqrt();
+        let d_end = ((t1[4999][0] - t2[4999][0]).powi(2)
+            + (t1[4999][1] - t2[4999][1]).powi(2)
+            + (t1[4999][2] - t2[4999][2]).powi(2))
+        .sqrt();
+        assert!(
+            d_end > d_start * 100.0,
+            "Should show sensitivity: d_start={:.6}, d_end={:.6}",
+            d_start,
+            d_end
+        );
     }
 
     #[test]
@@ -310,7 +355,10 @@ mod tests {
         let pts: Vec<_> = traj.iter().skip(10000).collect();
         let has_positive = pts.iter().any(|p| p[0] > 1.0);
         let has_negative = pts.iter().any(|p| p[0] < -1.0);
-        assert!(has_positive && has_negative, "Chua should visit both scrolls");
+        assert!(
+            has_positive && has_negative,
+            "Chua should visit both scrolls"
+        );
     }
 
     #[test]
@@ -320,12 +368,19 @@ mod tests {
         // Hénon-Heiles is Hamiltonian, energy should be approximately conserved
         let e0 = hh_energy(1.0, &traj[0]);
         let ef = hh_energy(1.0, &traj[9999]);
-        assert!((e0 - ef).abs() / e0.abs() < 0.01, "Energy should be conserved: E0={}, Ef={}", e0, ef);
+        assert!(
+            (e0 - ef).abs() / e0.abs() < 0.01,
+            "Energy should be conserved: E0={}, Ef={}",
+            e0,
+            ef
+        );
     }
 
     fn hh_energy(lambda: f64, s: &[f64; 4]) -> f64 {
-        let x = s[0]; let y = s[1]; let px = s[2]; let py = s[3];
-        0.5 * (px * px + py * py) + 0.5 * (x * x + y * y)
-            + lambda * (x * x * y - y * y * y / 3.0)
+        let x = s[0];
+        let y = s[1];
+        let px = s[2];
+        let py = s[3];
+        0.5 * (px * px + py * py) + 0.5 * (x * x + y * y) + lambda * (x * x * y - y * y * y / 3.0)
     }
 }

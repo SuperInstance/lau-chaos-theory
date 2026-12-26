@@ -1,6 +1,6 @@
 //! Symbolic dynamics: shift spaces, itinerary encoding, topological entropy.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// A partition of the state space into labeled regions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,7 +53,10 @@ pub struct ShiftSpace {
 impl ShiftSpace {
     /// Create a full shift on n symbols (no forbidden transitions).
     pub fn full(n: usize) -> Self {
-        Self { n_symbols: n, forbidden: vec![] }
+        Self {
+            n_symbols: n,
+            forbidden: vec![],
+        }
     }
 
     /// Check if a transition is allowed.
@@ -89,7 +92,9 @@ pub fn topological_entropy(sequence: &[usize], block_size: usize) -> f64 {
     }
 
     let n_blocks = blocks.len() as f64;
-    if n_blocks <= 1.0 { return 0.0; }
+    if n_blocks <= 1.0 {
+        return 0.0;
+    }
     n_blocks.ln() / block_size as f64
 }
 
@@ -187,13 +192,21 @@ mod tests {
         // Full 2-shift: h_top = ln(2)
         // Use a longer pseudo-random sequence
         let mut state = 42_u64;
-        let seq: Vec<usize> = (0..10000).map(|_| {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            (state >> 33) as usize % 2
-        }).collect();
+        let seq: Vec<usize> = (0..10000)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (state >> 33) as usize % 2
+            })
+            .collect();
         let h = topological_entropy(&seq, 8);
         // Should be close to ln(2) ≈ 0.693
-        assert!((h - 2.0f64.ln()).abs() < 0.15, "h_top should be ~ln(2), got {}", h);
+        assert!(
+            (h - 2.0f64.ln()).abs() < 0.15,
+            "h_top should be ~ln(2), got {}",
+            h
+        );
     }
 
     #[test]
@@ -202,19 +215,31 @@ mod tests {
         let seq: Vec<usize> = (0..100).map(|i| i % 2).collect();
         let h = shannon_entropy_rate(&seq);
         // Alternating 0,1,0,1... is deterministic: entropy should be ~0
-        assert!(h.abs() < 0.01, "Deterministic sequence entropy ~0, got {}", h);
+        assert!(
+            h.abs() < 0.01,
+            "Deterministic sequence entropy ~0, got {}",
+            h
+        );
     }
 
     #[test]
     fn test_shannon_entropy_random() {
         // Pseudo-random-ish sequence with 3 symbols using LCG
         let mut state = 123_u64;
-        let seq: Vec<usize> = (0..10000).map(|_| {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            (state >> 33) as usize % 3
-        }).collect();
+        let seq: Vec<usize> = (0..10000)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (state >> 33) as usize % 3
+            })
+            .collect();
         let h = shannon_entropy_rate(&seq);
         // Should have entropy close to ln(3)
-        assert!(h > 0.8, "Non-trivial sequence should have entropy > 0.8, got {}", h);
+        assert!(
+            h > 0.8,
+            "Non-trivial sequence should have entropy > 0.8, got {}",
+            h
+        );
     }
 }

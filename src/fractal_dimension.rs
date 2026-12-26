@@ -14,7 +14,9 @@ pub fn box_counting_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
     let mut log_count: Vec<f64> = Vec::new();
 
     for &eps in scales {
-        if eps <= 0.0 { continue; }
+        if eps <= 0.0 {
+            continue;
+        }
         let mut boxes: HashMap<(i64, i64), ()> = HashMap::new();
         for &(x, y) in points {
             let bx = (x / eps).floor() as i64;
@@ -51,7 +53,9 @@ pub fn correlation_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
     let total_pairs = (n * (n - 1)) as f64 / 2.0;
 
     for &eps in scales {
-        if eps <= 0.0 { continue; }
+        if eps <= 0.0 {
+            continue;
+        }
         let mut count = 0usize;
         for i in 0..n {
             for j in (i + 1)..n {
@@ -89,14 +93,17 @@ pub fn information_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
     let mut entropy: Vec<f64> = Vec::new();
 
     for &eps in scales {
-        if eps <= 0.0 { continue; }
+        if eps <= 0.0 {
+            continue;
+        }
         let mut box_count: HashMap<(i64, i64), usize> = HashMap::new();
         for &(x, y) in points {
             let bx = (x / eps).floor() as i64;
             let by = (y / eps).floor() as i64;
             *box_count.entry((bx, by)).or_insert(0) += 1;
         }
-        let h: f64 = box_count.values()
+        let h: f64 = box_count
+            .values()
             .filter(|&&c| c > 0)
             .map(|&c| {
                 let p = c as f64 / n;
@@ -120,9 +127,11 @@ pub fn information_dimension(points: &[(f64, f64)], scales: &[f64]) -> f64 {
 /// Finite points and at least one positive scale, with box numbers that fit.
 fn usable(points: &[(f64, f64)], scales: &[f64]) -> bool {
     let fits = |v: f64| v.abs() < 9e15;
-    scales.iter().filter(|&&e| e > 0.0 && e.is_finite()).all(|&e| {
-        points.iter().all(|&(x, y)| fits(x / e) && fits(y / e))
-    }) && scales.iter().all(|e| e.is_finite())
+    scales
+        .iter()
+        .filter(|&&e| e > 0.0 && e.is_finite())
+        .all(|&e| points.iter().all(|&(x, y)| fits(x / e) && fits(y / e)))
+        && scales.iter().all(|e| e.is_finite())
 }
 
 /// Simple linear regression: returns slope of y ~ x.
@@ -150,21 +159,27 @@ mod tests {
 
     /// Generate points on a line segment — should give dimension ~1.
     fn line_points(n: usize) -> Vec<(f64, f64)> {
-        (0..n).map(|i| {
-            let t = i as f64 / n as f64;
-            (t, 0.5 * t)
-        }).collect()
+        (0..n)
+            .map(|i| {
+                let t = i as f64 / n as f64;
+                (t, 0.5 * t)
+            })
+            .collect()
     }
 
     /// Generate points uniformly filling a square — should give dimension ~2.
     fn square_points(n: usize) -> Vec<(f64, f64)> {
         let side = (n as f64).sqrt() as usize;
-        (0..side * side).map(|i| {
-            let row = i / side;
-            let col = i % side;
-            (row as f64 / side as f64 + 0.5 / side as f64, 
-             col as f64 / side as f64 + 0.5 / side as f64)
-        }).collect()
+        (0..side * side)
+            .map(|i| {
+                let row = i / side;
+                let col = i % side;
+                (
+                    row as f64 / side as f64 + 0.5 / side as f64,
+                    col as f64 / side as f64 + 0.5 / side as f64,
+                )
+            })
+            .collect()
     }
 
     #[test]
@@ -172,7 +187,11 @@ mod tests {
         let pts = line_points(500);
         let scales: Vec<f64> = (1..8).map(|i| 0.5_f64.powi(i)).collect();
         let dim = box_counting_dimension(&pts, &scales);
-        assert!((dim - 1.0).abs() < 0.15, "Line should have dim ~1, got {}", dim);
+        assert!(
+            (dim - 1.0).abs() < 0.15,
+            "Line should have dim ~1, got {}",
+            dim
+        );
     }
 
     #[test]
@@ -180,7 +199,11 @@ mod tests {
         let pts = square_points(2500);
         let scales: Vec<f64> = (1..6).map(|i| 0.5_f64.powi(i)).collect();
         let dim = box_counting_dimension(&pts, &scales);
-        assert!((dim - 2.0).abs() < 0.3, "Square should have dim ~2, got {}", dim);
+        assert!(
+            (dim - 2.0).abs() < 0.3,
+            "Square should have dim ~2, got {}",
+            dim
+        );
     }
 
     #[test]
@@ -188,7 +211,11 @@ mod tests {
         let pts = line_points(200);
         let scales: Vec<f64> = vec![0.5, 0.3, 0.2, 0.1, 0.05, 0.02];
         let dim = correlation_dimension(&pts, &scales);
-        assert!((dim - 1.0).abs() < 0.3, "Line correlation dim ~1, got {}", dim);
+        assert!(
+            (dim - 1.0).abs() < 0.3,
+            "Line correlation dim ~1, got {}",
+            dim
+        );
     }
 
     #[test]
@@ -196,7 +223,11 @@ mod tests {
         let pts = square_points(400);
         let scales: Vec<f64> = vec![0.5, 0.3, 0.2, 0.1, 0.05, 0.02];
         let dim = correlation_dimension(&pts, &scales);
-        assert!((dim - 2.0).abs() < 0.3, "Square correlation dim ~2, got {}", dim);
+        assert!(
+            (dim - 2.0).abs() < 0.3,
+            "Square correlation dim ~2, got {}",
+            dim
+        );
     }
 
     #[test]

@@ -17,7 +17,11 @@ fn logistic(r: f64, x0: f64, n: usize) -> Vec<f64> {
 #[test]
 fn series_exponent_matches_ln_2_for_the_logistic_map() {
     let rep = analyze_scalar_unpredictability(&logistic(4.0, 0.1234, 3000), vec![0.5]);
-    assert!((rep.lyapunov_exponent - 2f64.ln()).abs() < 0.1, "{}", rep.lyapunov_exponent);
+    assert!(
+        (rep.lyapunov_exponent - 2f64.ln()).abs() < 0.1,
+        "{}",
+        rep.lyapunov_exponent
+    );
     assert!(rep.is_chaotic);
     // and regular series are not called chaotic
     for s in [
@@ -32,7 +36,10 @@ fn series_exponent_matches_ln_2_for_the_logistic_map() {
 #[test]
 fn entropy_rate_weights_each_state() {
     // two symbols: the rate can never pass ln 2
-    let s: Vec<usize> = logistic(4.0, 0.1234, 3000).iter().map(|&x| (x > 0.5) as usize).collect();
+    let s: Vec<usize> = logistic(4.0, 0.1234, 3000)
+        .iter()
+        .map(|&x| (x > 0.5) as usize)
+        .collect();
     assert!((shannon_entropy_rate(&s) - 2f64.ln()).abs() < 0.02);
 }
 

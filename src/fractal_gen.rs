@@ -1,6 +1,6 @@
 //! Fractal generation: Mandelbrot set, Julia sets, escape time algorithm.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Iteration counts above this are lowered to it.
 const MAX_ITER: usize = 10_000_000;
