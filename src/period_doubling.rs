@@ -33,13 +33,17 @@ fn detect_period(r: f64, transient: usize, test: usize) -> usize {
     let mut x = 0.5_f64;
     for _ in 0..transient {
         x = r * x * (1.0 - x);
-        if !x.is_finite() { return 0; }
+        if !x.is_finite() {
+            return 0;
+        }
     }
 
     let x0 = x;
     for n in 1..=test {
         x = r * x * (1.0 - x);
-        if !x.is_finite() { return 0; }
+        if !x.is_finite() {
+            return 0;
+        }
         if (x - x0).abs() < 1e-8 {
             return n;
         }
@@ -51,24 +55,26 @@ fn detect_period(r: f64, transient: usize, test: usize) -> usize {
 ///
 /// δ_n = (r_n - r_{n-1}) / (r_{n+1} - r_n)
 pub fn estimate_feigenbaum_delta(bif_points: &[f64]) -> f64 {
-    if bif_points.len() < 3 { return 0.0; }
+    if bif_points.len() < 3 {
+        return 0.0;
+    }
     let n = bif_points.len() - 2;
     let rn = bif_points[n];
     let rn_1 = bif_points[n - 1];
     let rn1 = bif_points[n + 1];
-    (rn_1 - rn) / (rn1 - rn)
+    (rn - rn_1) / (rn1 - rn)
 }
 
 /// Verify Feigenbaum universality: compute δ for the logistic map at known bifurcation points.
 pub fn verify_feigenbaum_delta() -> f64 {
     // Known logistic map bifurcation points
-    let _r1 = 3.0;        // period 1 -> 2
-    let r2 = 3.44949;    // period 2 -> 4
-    let r3 = 3.54409;    // period 4 -> 8
-    let r4 = 3.564407;   // period 8 -> 16
+    let _r1 = 3.0; // period 1 -> 2
+    let r2 = 3.44949; // period 2 -> 4
+    let r3 = 3.54409; // period 4 -> 8
+    let r4 = 3.564407; // period 8 -> 16
 
     // δ from r2, r3, r4
-    
+
     (r3 - r2) / (r4 - r3)
 }
 
@@ -124,8 +130,11 @@ mod tests {
     fn test_verify_feigenbaum_delta() {
         let delta = verify_feigenbaum_delta();
         // Should be approaching 4.669...
-        assert!((delta - FEIGENBAUM_DELTA).abs() < 0.5,
-            "δ should approach 4.669, got {:.3}", delta);
+        assert!(
+            (delta - FEIGENBAUM_DELTA).abs() < 0.5,
+            "δ should approach 4.669, got {:.3}",
+            delta
+        );
         assert!(delta > 3.0, "δ should be > 3, got {:.3}", delta);
     }
 
@@ -134,8 +143,11 @@ mod tests {
         let points = logistic_bifurcation_points(2.5, 3.6, 10000);
         assert!(!points.is_empty(), "Should find bifurcation points");
         // First bifurcation should be near r=3
-        assert!(points[0] > 2.9 && points[0] < 3.1,
-            "First bifurcation near r=3, got {:.3}", points[0]);
+        assert!(
+            points[0] > 2.9 && points[0] < 3.1,
+            "First bifurcation near r=3, got {:.3}",
+            points[0]
+        );
     }
 
     #[test]
@@ -152,6 +164,10 @@ mod tests {
     fn test_estimate_feigenbaum() {
         let points = vec![3.0, 3.44949, 3.54409, 3.564407];
         let delta = estimate_feigenbaum_delta(&points);
-        assert!(delta.abs() > 3.0 && delta.abs() < 7.0, "δ estimate should be reasonable, got {:.3}", delta);
+        assert!(
+            delta.abs() > 3.0 && delta.abs() < 7.0,
+            "δ estimate should be reasonable, got {:.3}",
+            delta
+        );
     }
 }

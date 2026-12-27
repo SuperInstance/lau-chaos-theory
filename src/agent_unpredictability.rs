@@ -1,8 +1,8 @@
 //! Agent unpredictability analysis — measuring and characterizing chaotic behavior in agent systems.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 // Sensitivity and fractal dimension imports used by analysis functions
-use crate::symbolic::{Partition, encode_itinerary, topological_entropy, shannon_entropy_rate};
+use crate::symbolic::{encode_itinerary, shannon_entropy_rate, topological_entropy, Partition};
 
 /// Metric type for agent behavior.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,7 +94,9 @@ pub fn analyze_scalar_unpredictability(
 /// using the Rosenstein et al. method (nearest-neighbor divergence).
 fn estimate_lyapunov_from_series(series: &[f64]) -> f64 {
     let n = series.len();
-    if n < 20 { return 0.0; }
+    if n < 20 {
+        return 0.0;
+    }
 
     let mut min_dist = f64::INFINITY;
     for i in 1..n {
@@ -113,7 +115,9 @@ fn estimate_lyapunov_from_series(series: &[f64]) -> f64 {
         let mut best_j = None;
         let mut best_dist = f64::INFINITY;
         for j in 0..n.saturating_sub(max_lag) {
-            if (j as isize - i as isize).unsigned_abs() < 5 { continue; }
+            if (j as isize - i as isize).unsigned_abs() < 5 {
+                continue;
+            }
             let d = (series[i] - series[j]).abs();
             if d < best_dist && d > 0.0 {
                 best_dist = d;
@@ -251,7 +255,11 @@ mod tests {
             x = 4.0 * x * (1.0 - x);
         }
         let report = analyze_scalar_unpredictability(&series, vec![0.5]);
-        assert!(report.lyapunov_exponent > -0.5, "Should show some divergence, got LE={}", report.lyapunov_exponent);
+        assert!(
+            report.lyapunov_exponent > -0.5,
+            "Should show some divergence, got LE={}",
+            report.lyapunov_exponent
+        );
     }
 
     #[test]
@@ -272,11 +280,16 @@ mod tests {
     #[test]
     fn test_agent_profile_random() {
         // Pseudo-random series
-        let series: Vec<f64> = (0..500).map(|i| {
-            let x = ((i as f64 * 127.1 + 311.7).sin() * 43758.5453) % 1.0;
-            x.abs()
-        }).collect();
+        let series: Vec<f64> = (0..500)
+            .map(|i| {
+                let x = ((i as f64 * 127.1 + 311.7).sin() * 43758.5453) % 1.0;
+                x.abs()
+            })
+            .collect();
         let profile = build_agent_profile(&series);
-        assert!(profile.variance > 0.01, "Random series should have variance > 0");
+        assert!(
+            profile.variance > 0.01,
+            "Random series should have variance > 0"
+        );
     }
 }

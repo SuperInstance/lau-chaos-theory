@@ -1,6 +1,8 @@
 [package]
+readme = "README.md"
+documentation = "https://docs.rs/lau-chaos-theory"
 name = "lau-chaos-theory"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Chaos theory and nonlinear dynamics: Lyapunov exponents, fractals, strange attractors, bifurcation analysis, symbolic dynamics, and agent unpredictability"

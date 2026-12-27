@@ -1,300 +1,181 @@
 # lau-chaos-theory
 
-Chaos theory and nonlinear dynamics for Rust: Lyapunov exponents, fractal dimensions, strange attractors, bifurcation analysis, Poincaré sections, symbolic dynamics, period-doubling cascades, fractal generation, and agent unpredictability scoring.
-
-## What This Does
-
-This crate gives you the mathematical tools to analyze deterministic chaos. Feed it a dynamical system (a map or a flow), and it will tell you whether it's chaotic, measure how chaotic, characterize the attractor's geometry, detect bifurcation points, and produce fractal imagery. It also includes a higher-level "agent unpredictability" module that takes a raw time series and returns a scored report—useful for quantifying how unpredictable an agent's behavior is.
-
-The library covers nine modules:
-
-| Module | Purpose |
-|---|---|
-| `sensitivity` | Lyapunov exponents (1-D maps, n-D maps, continuous flows), Kaplan-Yorke dimension |
-| `fractal_dimension` | Box-counting, correlation (Grassberger-Procaccia), information dimension |
-| `bifurcation` | Bifurcation detection and classification (saddle-node, transcritical, pitchfork, Hopf, period-doubling) |
-| `attractors` | Integrators for Lorenz, Rössler, Hénon-Heiles, Chua's circuit, and the Hénon map |
-| `poincare` | Poincaré sections (directional and bidirectional) and return maps |
-| `symbolic` | Partition encoding, shift spaces, topological entropy, Shannon entropy rate |
-| `period_doubling` | Feigenbaum constants, logistic-map cascade analysis, superstable orbit finder |
-| `fractal_gen` | Mandelbrot set, Julia sets, Burning Ship fractal (point tests and grids) |
-| `agent_unpredictability` | Time-series Lyapunov estimation, behavioral regime classification, unpredictability scores |
-
-**59 tests** across all modules.
-
-## Key Idea
-
-Chaos is deterministic but unpredictable. This crate operationalizes that paradox: Lyapunov exponents quantify exponential divergence of nearby trajectories; fractal dimensions measure the geometry of strange attractors; symbolic dynamics reduces continuous orbits to discrete sequences whose entropy bounds predictability. Every function is pure (no side effects, no global state), making it straightforward to compose analyses.
-
-## Install
+Nonlinear dynamics, computed numerically: Lyapunov exponents for maps
+and flows, fractal dimension estimators, bifurcation scanning, RK4
+integration of the classical attractors (Lorenz, Rössler, Hénon–Heiles,
+Chua), Poincaré sections, symbolic dynamics, the logistic period-doubling
+cascade, and escape-time fractals. Every quantity here is a finite-time,
+finite-sample estimate; the README states what each estimator actually
+averages, because in chaos theory the estimator *is* the claim.
 
 ```toml
 [dependencies]
-lau-chaos-theory = "0.1.0"
+lau-chaos-theory = "0.1.1"
 ```
 
-Requires **Rust 2021 edition**. Dependencies:
+## Why it exists
 
-- `nalgebra` 0.33 — linear algebra (matrices, QR decomposition)
-- `serde` 1 (with `derive`) — serialization of results and parameters
+How sensitive is this system to its initial conditions, how complex is
+its attractor, and where does its qualitative behaviour change? The
+crate computes the standard numerical answers. The negative space: no
+rigorous/interval-validated dynamics (estimates are not proofs), no
+continuation methods for bifurcation curves, no delay embedding of
+measured time series beyond the agent-unpredictability heuristics, and
+no plotting. Two defects in earlier releases are fixed and recorded
+here: the 1-D Lyapunov estimator included transient iterates in its sum
+while dividing by the post-transient count (biasing magnitudes up by a
+factor $1.1$), and `estimate_feigenbaum_delta` returned the negative of
+the ratio it documented. Both are corrected in this release, with
+regression tests.
 
-## Quick Start
+## Theory
 
-### Lyapunov exponent of the logistic map
+**Lyapunov exponents.** For a 1-D map, $\lambda = \lim_N \frac1N\sum
+\ln|f'(x_n)|$; `lyapunov_exponent_map(f, df, x0, n)` discards the first
+$n/10$ iterates as transient and averages $\ln|f'|$ over the next $n$.
+Iterates where $f'(x)=0$ contribute nothing to the sum (they are
+skipped, not $-\infty$) — for superstable orbits the estimate is
+therefore biased upward, and $\lambda = -\infty$ is never returned. If
+the orbit escapes to non-finite values, the average over the iterates
+seen so far is returned. For the logistic map at $r=4$ the exact value
+is $\ln 2 \approx 0.6931$; the estimator converges to it as $1/\sqrt n$
+fluctuations allow. Multi-dimensional maps and flows use the QR method:
+propagate tangent vectors through Jacobians, reorthonormalise by QR,
+average $\ln|R_{ii}|$ (per iterate for maps, per unit time for flows
+with RK4 variational integration). `is_chaotic` is `max λ > 0` — a
+finite-time estimate's sign, not a theorem about the system.
+`kaplan_yorke_dimension` interpolates the exponent spectrum in the
+usual way.
+
+**Fractal dimensions.** Box-counting, correlation, and information
+dimensions are least-squares slopes of $\log N(\varepsilon)$-style
+quantities against $\log(1/\varepsilon)$ over caller-supplied scales.
+The slope over a chosen scale range is the estimate; including scales
+where the point set saturates (too coarse) or thins out (too fine)
+biases it, and the crate does not choose the scaling region for you.
+
+**Bifurcations.** `detect_bifurcations_1d` scans a parameter grid for
+fixed-point stability changes via $|f'|$ crossing 1; classification is
+by the multiplier's sign/value (saddle-node/transcritical/pitchfork/
+flip heuristics). `detect_hopf_bifurcation` scans for eigenvalue pairs
+crossing the imaginary axis. Grid resolution bounds location accuracy;
+tangential crossings can be missed entirely.
+
+**Attractors.** Lorenz ($\sigma=10,\rho=28,\beta=8/3$ default),
+Rössler, Hénon–Heiles, Chua integrated by fixed-step RK4 returning the
+trajectory; Hénon map iterated directly. Fixed step means accuracy is
+the caller's `dt` responsibility — in a chaotic system, trajectory
+error grows as $e^{\lambda t}$ regardless of integrator order; what
+survives is attractor geometry and statistics, not pointwise values.
+
+**Period doubling.** `logistic_bifurcation_points` detects period
+changes of the logistic map on a parameter grid (period detection by
+return within $10^{-8}$ after transient, up to period 200; chaotic
+parameters report period 0). `estimate_feigenbaum_delta` forms
+$(r_n - r_{n-1})/(r_{n+1} - r_n)$ from the last three points — with
+the published bifurcation values $r_2=3.44949$, $r_3=3.54409$,
+$r_4=3.564407$ this gives $\approx 4.656$, approaching
+$\delta = 4.669201609\ldots$ (`FEIGENBAUM_DELTA`) as more cascade levels
+are resolved. `superstable_parameter` grid-searches for the parameter
+where the critical point is periodic with period $2^n$.
+
+**Symbolic dynamics.** Partitions of the line into symbol intervals,
+itinerary encoding, shift spaces with allowed-transition matrices,
+topological entropy estimated from block counts in a finite sequence,
+and Shannon entropy rate of a symbol sequence.
+
+**Fractals.** Escape-time iteration for Mandelbrot/Julia/burning-ship
+sets and grids: a point is "in the set" if it has not escaped by
+`max_iter`. That is a resolution statement, not membership proof.
+
+**Agent unpredictability.** Heuristic profile of a scalar series
+(entropy-rate and sensitivity-flavoured statistics) — descriptive
+statistics with dynamical names, not a chaos test. Do not cite it as
+evidence an agent is chaotic.
+
+## Worked example
+
+Logistic map at $r=4$: $\lambda = \ln 2$. At $r=2.5$ the fixed point
+$x^*=0.6$ has $f'(x^*) = 2.5(1-2\cdot0.6) = -0.5$, so
+$\lambda = \ln 0.5$.
 
 ```rust
-use lau_chaos_theory::lyapunov_exponent_map;
+use lau_chaos_theory::*;
 
-let f  = |x: f64| 4.0 * x * (1.0 - x);   // logistic map, r = 4
-let df = |x: f64| 4.0 * (1.0 - 2.0 * x); // derivative
+let logistic = |r: f64| move |x: f64| r * x * (1.0 - x);
+let deriv = |r: f64| move |x: f64| r * (1.0 - 2.0 * x);
 
-let le = lyapunov_exponent_map(f, df, 0.1, 50_000);
-println!("Lyapunov exponent = {:.4}  (theoretical: ln 2 ≈ 0.693)", le);
+let lam4 = lyapunov_exponent_map(logistic(4.0), deriv(4.0), 0.3, 100_000);
+assert!((lam4 - std::f64::consts::LN_2).abs() < 0.01, "lambda(4) = {lam4}");
+let lam25 = lyapunov_exponent_map(logistic(2.5), deriv(2.5), 0.3, 10_000);
+assert!((lam25 - 0.5f64.ln()).abs() < 0.01, "lambda(2.5) = {lam25}");
+
+let delta = estimate_feigenbaum_delta(&[3.0, 3.44949, 3.54409, 3.564407]);
+assert!((delta - 4.6562).abs() < 0.001, "delta = {delta}");
+assert!(delta > 0.0);
+
+let traj = lorenz_integrate(&LorenzParams::default(), [1.0, 1.0, 1.0], 0.01, 1000);
+assert_eq!(traj.len(), 1000);
+assert!(traj.iter().all(|s| s.iter().all(|v| v.is_finite())));
 ```
 
-### Integrate the Lorenz attractor
-
-```rust
-use lau_chaos_theory::{lorenz_integrate, LorenzParams};
-
-let params = LorenzParams::default(); // σ=10, ρ=28, β=8/3
-let trajectory = lorenz_integrate(&params, [1.0, 1.0, 1.0], 0.01, 10_000);
-println!("Final state: {:?}", trajectory.last().unwrap());
-```
-
-### Detect bifurcations in the logistic map
-
-```rust
-use lau_chaos_theory::detect_bifurcations_1d;
-
-let map   = |r: f64, x: f64| r * x * (1.0 - x);
-let deriv = |r: f64, x: f64| r * (1.0 - 2.0 * x);
-
-let bifs = detect_bifurcations_1d(map, deriv, (2.5, 4.0), 200, 5000, 0.1);
-for b in &bifs {
-    println!("{:?} at r = {:.4}: {}", b.bif_type, b.parameter, b.description);
-}
-```
-
-### Generate a Mandelbrot grid
-
-```rust
-use lau_chaos_theory::mandelbrot_grid;
-
-let grid = mandelbrot_grid((-2.0, 1.0), (-1.5, 1.5), 800, 800, 256);
-// grid[row][col] = Some(escape_iter) if escaped, None if in set
-```
-
-### Analyze agent unpredictability
-
-```rust
-use lau_chaos_theory::{analyze_scalar_unpredictability, build_agent_profile};
-
-let series: Vec<f64> = /* your time series */;
-let report = analyze_scalar_unpredictability(&series, vec![series_mean]);
-println!("Chaotic? {}  Score: {:.3}", report.is_chaotic, report.unpredictability_score);
-
-let profile = build_agent_profile(&series);
-println!("Regime: {:?}", profile.behavioral_regime);
-```
-
-## API Reference
-
-### Sensitivity (`sensitivity`)
-
-| Function | Signature | Returns |
-|---|---|---|
-| `lyapunov_exponent_map` | `(f: Fn(f64)->f64, df: Fn(f64)->f64, x0, n) -> f64` | Lyapunov exponent for a 1-D map |
-| `lyapunov_exponents_map` | `(f, _jacobian, x0: &DVector, n) -> Vec<f64>` | Full spectrum for an n-D map (QR method) |
-| `lyapunov_exponents_flow` | `(f, x0: &DVector, dt, n_steps, renorm_interval) -> Vec<f64>` | Full spectrum for a continuous flow (RK4 + QR) |
-| `max_lyapunov` | `(&[f64]) -> f64` | Largest exponent |
-| `is_chaotic` | `(&[f64]) -> bool` | `true` if max exponent > 0 |
-| `kaplan_yorke_dimension` | `(&[f64]) -> f64` | KY dimension estimate |
-
-### Fractal Dimension (`fractal_dimension`)
-
-| Function | Signature | Returns |
-|---|---|---|
-| `box_counting_dimension` | `(&[(f64,f64)], &[f64]) -> f64` | D_box via log-log regression |
-| `correlation_dimension` | `(&[(f64,f64)], &[f64]) -> f64` | D_corr (Grassberger-Procaccia) |
-| `information_dimension` | `(&[(f64,f64)], &[f64]) -> f64` | D_1 via Shannon entropy scaling |
-
-### Bifurcation (`bifurcation`)
-
-| Function | Signature | Returns |
-|---|---|---|
-| `detect_bifurcations_1d` | `(map, deriv, param_range, steps, n_iter, x0) -> Vec<BifurcationPoint>` | Scans for LE sign changes |
-| `classify_bifurcation` | `(eigenvalue, second_deriv, param_deriv) -> BifurcationType` | Classifies by eigenvalue/curvature |
-| `detect_hopf_bifurcation` | `(system, param_range, steps) -> Vec<BifurcationPoint>` | Detects Hopf in 2-D systems |
-
-`BifurcationType`: `SaddleNode`, `Transcritical`, `Pitchfork`, `Hopf`, `PeriodDoubling`, `Unknown`.
-
-### Attractors (`attractors`)
-
-| Function | Params struct | Dimensions |
-|---|---|---|
-| `lorenz_integrate` | `LorenzParams { sigma, rho, beta }` | 3-D |
-| `rossler_integrate` | `RosslerParams { a, b, c }` | 3-D |
-| `henon_heiles_integrate` | `HenonHeilesParams { lambda }` | 4-D (x, y, px, py) |
-| `chua_integrate` | `ChuaParams { alpha, beta, m0, m1 }` | 3-D |
-| `henon_map` | (a, b inline) | 2-D discrete |
-
-All integrators use RK4. Params implement `Default` with canonical chaotic values.
-
-### Poincaré Sections (`poincare`)
-
-| Function | Description |
-|---|---|
-| `poincare_section(trajectory, section_fn, offset)` | All plane crossings with interpolation |
-| `poincare_section_directed(trajectory, section_fn, offset, positive_direction)` | Direction-filtered crossings |
-| `return_map(crossings, component)` | Successive-intersection scatter pairs |
-
-`const N: usize` generics allow any dimension.
-
-### Symbolic Dynamics (`symbolic`)
-
-| Item | Description |
-|---|---|
-| `Partition::new(boundaries)` | Creates a state-space partition |
-| `encode_itinerary(trajectory, partition)` | Maps scalar series → symbol sequence |
-| `ShiftSpace { n_symbols, forbidden }` | Defines allowed/forbidden transitions |
-| `topological_entropy(sequence, block_size)` | Estimates h_top via n-block counting |
-| `shannon_entropy_rate(sequence)` | Transition-entropy rate |
-
-### Period Doubling (`period_doubling`)
-
-| Item | Description |
-|---|---|
-| `FEIGENBAUM_DELTA` (4.6692…) | First Feigenbaum constant |
-| `FEIGENBAUM_ALPHA` (2.5029…) | Second Feigenbaum constant |
-| `logistic_bifurcation_points(r_min, r_max, resolution)` | Finds cascade bifurcation values |
-| `estimate_feigenbaum_delta(&[f64])` | Computes δ from bifurcation-point list |
-| `verify_feigenbaum_delta()` | Verifies δ from known logistic points |
-| `superstable_parameter(period_power)` | Finds r where 2ⁿ-orbit is superstable |
-
-### Fractal Generation (`fractal_gen`)
-
-| Function | Description |
-|---|---|
-| `mandelbrot(c_re, c_im, max_iter)` | Point test → `FractalResult` |
-| `julia(z_re, z_im, c_re, c_im, max_iter)` | Point test → `FractalResult` |
-| `burning_ship(c_re, c_im, max_iter)` | Point test → `FractalResult` |
-| `mandelbrot_grid(x_range, y_range, w, h, max_iter)` | Grid of escape times |
-| `julia_grid(c_re, c_im, x_range, y_range, w, h, max_iter)` | Grid of escape times |
-
-`FractalResult { in_set, iterations, smooth_escape }` — smooth escape uses the normalized iteration count for band-free coloring.
-
-### Agent Unpredictability (`agent_unpredictability`)
-
-| Function | Returns |
-|---|---|
-| `analyze_scalar_unpredictability(series, boundaries)` | `UnpredictabilityReport` with LE, entropy rates, score |
-| `build_agent_profile(series)` | `AgentProfile` with variance, ACF(1), regime classification |
-
-`BehavioralRegime`: `FixedPoint`, `Periodic`, `Quasiperiodic`, `Chaotic`, `Unknown`.
-
-## How It Works
-
-### Lyapunov Exponents
-
-For 1-D maps, the Lyapunov exponent is computed directly from the definition:
-
-$$\lambda = \frac{1}{N} \sum_{n=0}^{N-1} \ln|f'(x_n)|$$
-
-For n-dimensional systems, the algorithm maintains a QR decomposition of the evolving tangent-space basis. At each step, the Jacobian multiplies the current orthonormal frame, and periodic QR re-orthonormalization prevents collapse. The logarithms of the diagonal elements of R accumulate the Lyapunov sums.
-
-Continuous flows use RK4 integration of both the state and the variational equations simultaneously, with QR renormalization at configurable intervals.
-
-### Fractal Dimensions
-
-**Box-counting** divides the plane into ε-boxes, counts occupied boxes N(ε) at multiple scales, and fits a line to ln N(ε) vs ln(1/ε). The slope is D_box.
-
-**Correlation dimension** (Grassberger-Procaccia) counts pairs within distance ε, forming the correlation integral C(ε), and takes the slope of ln C(ε) vs ln ε.
-
-**Information dimension** computes the Shannon entropy H(ε) of the box occupation distribution at each scale and takes the slope of H(ε) vs ln(1/ε).
-
-### Bifurcation Detection
-
-The library scans a parameter range and computes the Lyapunov exponent at each value. Sign changes (negative → positive or vice versa) mark transitions to/from chaos. Classification uses eigenvalue position: crossing +1 gives saddle-node/transcritical/pitchfork (distinguished by second derivative and parameter derivative), crossing −1 gives period-doubling. Hopf detection monitors the real part of complex eigenvalue pairs in 2-D Jacobians.
-
-### Attractor Integration
-
-All continuous systems use a hand-rolled RK4 integrator. This is intentional—the crate avoids depending on ODE solver crates to stay self-contained. The timestep and step count are caller-controlled, letting you trade speed for accuracy.
-
-### Poincaré Sections
-
-Given a trajectory and a hyperplane (defined by a normal vector and offset), the algorithm detects sign changes in the dot product `⟨state, normal⟩ − offset` between consecutive points. Linear interpolation recovers the crossing point to sub-step accuracy. Direction-aware variants filter by sign of the crossing.
-
-### Symbolic Dynamics
-
-A `Partition` divides the real line into regions. `encode_itinerary` maps a scalar trajectory to a symbol sequence. Topological entropy is estimated by counting distinct n-blocks (finite-data approximation). Shannon entropy rate comes from the transition probability matrix of the symbol sequence.
-
-### Period Doubling and Feigenbaum Constants
-
-The logistic map's period-doubling cascade is detected by iterating at each parameter value and checking orbit periodicity. The Feigenbaum δ constant (ratio of successive bifurcation intervals) can be estimated from detected points and compared to the universal value 4.6692…
-
-### Fractal Generation
-
-Uses the escape-time algorithm: iterate z → z² + c (or variants) until |z| > 2 or max iterations reached. Smooth coloring uses the normalized iteration count:
-
-$$\mu = n + 1 - \frac{\ln \ln |z_n|}{\ln 2}$$
-
-The Burning Ship variant takes absolute values of real and imaginary parts before squaring.
-
-### Agent Unpredictability
-
-This module applies the lower-level tools to raw time series. It estimates a Lyapunov exponent using a nearest-neighbor divergence method (Rosenstein et al.), computes Shannon and topological entropy on a symbolic encoding, and combines them into a single unpredictability score. `build_agent_profile` adds variance, autocorrelation, and regime classification.
-
-## The Math
-
-### Lyapunov Exponents
-
-The maximal Lyapunov exponent (MLE) measures the average exponential rate of divergence of nearby trajectories:
-
-$$\lambda_{\max} = \lim_{t \to \infty} \frac{1}{t} \ln \frac{|\delta(t)|}{|\delta(0)|}$$
-
-- **λ > 0**: chaos (exponential sensitivity)
-- **λ = 0**: marginal (periodic or quasiperiodic)
-- **λ < 0**: stable (convergence to attractor)
-
-For the logistic map at r = 4: λ = ln 2 ≈ 0.693. For the Lorenz system with standard parameters: λ₁ ≈ 0.906, λ₂ = 0, λ₃ ≈ −14.57.
-
-### Kaplan-Yorke Dimension
-
-Given the Lyapunov spectrum sorted in decreasing order λ₁ ≥ λ₂ ≥ … ≥ λ_n, the KY dimension is:
-
-$$D_{KY} = j + \frac{\sum_{i=1}^{j} \lambda_i}{|\lambda_{j+1}|}$$
-
-where j is the largest index with cumulative sum still positive. For Lorenz: D_KY ≈ 2 + 0.906/14.57 ≈ 2.062.
-
-### Feigenbaum Universality
-
-The period-doubling cascade of unimodal maps converges geometrically with ratio:
-
-$$\delta = \lim_{n \to \infty} \frac{r_n - r_{n-1}}{r_{n+1} - r_n} = 4.6692\ldots$$
-
-This constant is universal—it's the same for any map with a quadratic maximum, not just the logistic map.
-
-### Fractal Dimensions
-
-For a self-similar set, the box-counting dimension satisfies:
-
-$$N(\varepsilon) \sim \varepsilon^{-D}$$
-
-The correlation dimension generalizes this by considering pair distances:
-
-$$C(\varepsilon) = \frac{2}{N(N-1)} \sum_{i < j} \Theta(\varepsilon - \|x_i - x_j\|)$$
-
-In general: D₀ (box) ≤ D₁ (information) ≤ D₂ (correlation), with equality for homogeneous sets.
-
-### Topological Entropy
-
-For a shift space with forbidden transitions described by a transition matrix A, the topological entropy equals:
-
-$$h_{\text{top}} = \ln \rho(A)$$
-
-where ρ(A) is the spectral radius. For a full n-shift: h_top = ln n.
-
-## License
-
-MIT
+## API guide
+
+Modules: `sensitivity`, `fractal_dimension`, `bifurcation`,
+`attractors`, `poincare`, `symbolic`, `period_doubling`,
+`fractal_gen`, `agent_unpredictability`; re-exported at the root.
+Inputs are closures (`Fn(f64) -> f64` maps/derivatives,
+`Fn(&DVector) -> (DVector, DMatrix)` for flows), parameter structs with
+`Default`, and point slices. Failure modes: no error types — escaping
+orbits, empty inputs, and degenerate scales return partial averages,
+zeros, or NaN as documented per function; check finiteness of results
+you depend on.
+
+## Honest limitations
+
+- All exponents/dimensions are finite-sample estimates with no error
+  bars computed.
+- Fixed-step RK4 only; no adaptive stepping, no stiff solvers.
+- Bifurcation location accuracy is grid resolution; classification is
+  heuristic.
+- Fractal dimension depends on caller-chosen scales (see Theory).
+
+## Not this? Look next
+
+- Need entropy of a symbol/distribution sequence as information theory?
+  Use [lau-information-theory](https://github.com/SuperInstance/lau-information-theory).
+- Need filtering/spectral analysis of a measured series? Use
+  [lau-signal-processing](https://github.com/SuperInstance/lau-signal-processing).
+- Need matrix decompositions (Jacobian spectra)? Use
+  [lau-matrix-analysis](https://github.com/SuperInstance/lau-matrix-analysis).
+
+## Goes with
+
+Recipe: integrate an attractor (`lorenz_integrate`) → Poincaré section
+(`poincare_section`) → symbolise (`encode_itinerary`) → entropy rate
+here or in
+[lau-information-theory](https://github.com/SuperInstance/lau-information-theory);
+filter noisy observations first with
+[lau-signal-processing](https://github.com/SuperInstance/lau-signal-processing).
+Handoff types: `Vec<[f64; 3]>` trajectories, `&[f64]` series, `f64`
+exponents.
+
+## Help improve / expand
+
+- Standard-error estimate for `lyapunov_exponent_map` (batch means) as a
+  new function; the point estimate must not change.
+- Adaptive RK (embedded error estimate) for attractor integration,
+  opt-in; fixed-step trajectories are regression-pinned.
+- An orbit whose estimated $\lambda$ at $r=4$ with $n=10^6$ lands
+  outside $\ln 2 \pm 0.005$ falsifies the estimator claim — submit $x_0$.
+
+## References
+
+- Strogatz, S. H. (2015). *Nonlinear Dynamics and Chaos*, 2nd ed.
+  Westview Press.
+- Ott, E. (2002). *Chaos in Dynamical Systems*, 2nd ed. Cambridge
+  University Press. (Lyapunov spectra, Kaplan–Yorke, fractal dimensions.)
+- Feigenbaum, M. J. (1978). Quantitative universality for a class of
+  nonlinear transformations. *J. Statistical Physics* 19(1), 25–52.
+
+MIT. Dependencies: `nalgebra`, `serde`.

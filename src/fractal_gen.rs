@@ -1,6 +1,6 @@
 //! Fractal generation: Mandelbrot set, Julia sets, escape time algorithm.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Result of a fractal membership test.
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 //! Sensitivity analysis — Lyapunov exponents for maps and continuous systems.
 
-use nalgebra::{DVector, DMatrix};
+use nalgebra::{DMatrix, DVector};
 
 /// Compute the Lyapunov exponent for a 1D map x_{n+1} = f(x_n).
 ///
@@ -15,7 +15,7 @@ where
     let transient = n / 10;
     for i in 0..(n + transient) {
         let deriv = df(x);
-        if deriv.abs() > 0.0 {
+        if i >= transient && deriv.abs() > 0.0 {
             sum += deriv.abs().ln();
         }
         x = f(x);
@@ -29,12 +29,7 @@ where
 /// Compute all Lyapunov exponents for an n-dimensional map.
 ///
 /// Uses QR decomposition method for the Jacobian product.
-pub fn lyapunov_exponents_map<F, G>(
-    f: F,
-    _jacobian: G,
-    x0: &DVector<f64>,
-    n: usize,
-) -> Vec<f64>
+pub fn lyapunov_exponents_map<F, G>(f: F, _jacobian: G, x0: &DVector<f64>, n: usize) -> Vec<f64>
 where
     F: Fn(&DVector<f64>) -> (DVector<f64>, DMatrix<f64>),
     G: Fn(&DVector<f64>) -> (DVector<f64>, DMatrix<f64>),
@@ -53,10 +48,12 @@ where
         let qr = j_q.qr();
         let q_new = qr.q();
         let r = qr.r();
-        for j in 0..dim {
-            let diag = r[(j, j)].abs();
-            if diag > 0.0 {
-                sums[j] += diag.ln();
+        if i >= transient {
+            for j in 0..dim {
+                let diag = r[(j, j)].abs();
+                if diag > 0.0 {
+                    sums[j] += diag.ln();
+                }
             }
         }
         q = q_new;
@@ -174,7 +171,7 @@ pub fn kaplan_yorke_dimension(exponents: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nalgebra::{DVector, DMatrix};
+    use nalgebra::{DMatrix, DVector};
 
     #[test]
     fn test_logistic_lyapunov_stable() {
@@ -189,8 +186,12 @@ mod tests {
         let f = |x: f64| 4.0 * x * (1.0 - x);
         let df = |x: f64| 4.0 * (1.0 - 2.0 * x);
         let le = lyapunov_exponent_map(f, df, 0.1, 50000);
-        assert!((le - 2.0f64.ln()).abs() < 0.1,
-            "LE should be ~ln(2)={:.3}, got {:.3}", 2.0f64.ln(), le);
+        assert!(
+            (le - 2.0f64.ln()).abs() < 0.1,
+            "LE should be ~ln(2)={:.3}, got {:.3}",
+            2.0f64.ln(),
+            le
+        );
     }
 
     #[test]
@@ -206,8 +207,11 @@ mod tests {
         let f = |x: f64| if x < 0.5 { 2.0 * x } else { 2.0 * (1.0 - x) };
         let df = |x: f64| if x < 0.5 { 2.0 } else { -2.0 };
         let le = lyapunov_exponent_map(f, df, 0.3, 50000);
-        assert!((le - 2.0f64.ln()).abs() < 0.1,
-            "Tent map LE should be ~ln(2), got {:.3}", le);
+        assert!(
+            (le - 2.0f64.ln()).abs() < 0.1,
+            "Tent map LE should be ~ln(2), got {:.3}",
+            le
+        );
     }
 
     #[test]
@@ -216,19 +220,22 @@ mod tests {
             let xn = 1.0 - 1.4 * x[0] * x[0] + 0.3 * x[1];
             let yn = x[0];
             let new_x = DVector::from_vec(vec![xn, yn]);
-            let jac = DMatrix::from_row_slice(2, 2, &[
-                -2.8 * x[0], 0.3,
-                1.0, 0.0,
-            ]);
+            let jac = DMatrix::from_row_slice(2, 2, &[-2.8 * x[0], 0.3, 1.0, 0.0]);
             (new_x, jac)
         };
-        let g = |x: &DVector<f64>| -> (DVector<f64>, DMatrix<f64>) {
-            f(x)
-        };
+        let g = |x: &DVector<f64>| -> (DVector<f64>, DMatrix<f64>) { f(x) };
         let x0 = DVector::from_vec(vec![0.0, 0.0]);
         let exps = lyapunov_exponents_map(f, g, &x0, 20000);
-        assert!(exps[0] > 0.0, "Hénon max LE should be positive, got {}", exps[0]);
-        assert!(exps[1] < 0.0, "Hénon min LE should be negative, got {}", exps[1]);
+        assert!(
+            exps[0] > 0.0,
+            "Hénon max LE should be positive, got {}",
+            exps[0]
+        );
+        assert!(
+            exps[1] < 0.0,
+            "Hénon min LE should be negative, got {}",
+            exps[1]
+        );
     }
 
     #[test]
@@ -242,26 +249,48 @@ mod tests {
                 x[0] * (rho - x[2]) - x[1],
                 x[0] * x[1] - beta * x[2],
             ]);
-            let jac = DMatrix::from_row_slice(3, 3, &[
-                -sigma, sigma, 0.0,
-                rho - x[2], -1.0, -x[0],
-                x[1], x[0], -beta,
-            ]);
+            let jac = DMatrix::from_row_slice(
+                3,
+                3,
+                &[
+                    -sigma,
+                    sigma,
+                    0.0,
+                    rho - x[2],
+                    -1.0,
+                    -x[0],
+                    x[1],
+                    x[0],
+                    -beta,
+                ],
+            );
             (dx, jac)
         };
         let x0 = DVector::from_vec(vec![1.0, 1.0, 1.0]);
         let exps = lyapunov_exponents_flow(f, &x0, 0.01, 50000, 10);
-        assert!(exps[0] > 0.3, "Lorenz max LE should be >0.3, got {}", exps[0]);
+        assert!(
+            exps[0] > 0.3,
+            "Lorenz max LE should be >0.3, got {}",
+            exps[0]
+        );
         assert!(is_chaotic(&exps), "Lorenz should be chaotic");
         let dky = kaplan_yorke_dimension(&exps);
-        assert!(dky > 1.8 && dky < 2.5, "KY dimension should be ~2.06, got {}", dky);
+        assert!(
+            dky > 1.8 && dky < 2.5,
+            "KY dimension should be ~2.06, got {}",
+            dky
+        );
     }
 
     #[test]
     fn test_kaplan_yorke_dimension() {
         let exps = vec![0.906, 0.0, -14.572];
         let dky = kaplan_yorke_dimension(&exps);
-        assert!((dky - 2.062).abs() < 0.01, "KY dim should be ~2.062, got {}", dky);
+        assert!(
+            (dky - 2.062).abs() < 0.01,
+            "KY dim should be ~2.062, got {}",
+            dky
+        );
     }
 
     #[test]

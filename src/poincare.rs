@@ -77,7 +77,9 @@ pub fn return_map(crossings: &[[f64; 2]], component: usize) -> Vec<(f64, f64)> {
 
 fn dot<const N: usize>(a: &[f64; N], b: &[f64; N]) -> f64 {
     let mut s = 0.0;
-    for i in 0..N { s += a[i] * b[i]; }
+    for i in 0..N {
+        s += a[i] * b[i];
+    }
     s
 }
 
@@ -94,10 +96,18 @@ mod tests {
         let section_fn = [0.0, 0.0, 1.0];
         let crossings = poincare_section(&traj, &section_fn, 27.0);
         // Should have multiple crossings
-        assert!(crossings.len() > 10, "Should have crossings, got {}", crossings.len());
+        assert!(
+            crossings.len() > 10,
+            "Should have crossings, got {}",
+            crossings.len()
+        );
         // All crossings should be near z=27
         for c in &crossings {
-            assert!((c[2] - 27.0).abs() < 0.1, "Crossing z should be ~27, got {}", c[2]);
+            assert!(
+                (c[2] - 27.0).abs() < 0.1,
+                "Crossing z should be ~27, got {}",
+                c[2]
+            );
         }
     }
 
@@ -135,9 +145,13 @@ mod tests {
         let section_fn = [0.0, 1.0];
         let crossings = poincare_section_directed(&traj, &section_fn, 0.0, true);
         // Should get roughly n*dt/(2π) ≈ 1.59 crossings
-        assert!(crossings.len() >= 1, "Should detect periodic crossing");
+        assert!(!crossings.is_empty(), "Should detect periodic crossing");
         for c in &crossings {
-            assert!((c[0] - 1.0).abs() < 0.05, "x should be ~1 at y=0 crossing, got {}", c[0]);
+            assert!(
+                (c[0] - 1.0).abs() < 0.05,
+                "x should be ~1 at y=0 crossing, got {}",
+                c[0]
+            );
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Bifurcation theory: detection and classification of bifurcations.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Type of local bifurcation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,8 +34,8 @@ pub fn detect_bifurcations_1d<F, DF>(
     x0: f64,
 ) -> Vec<BifurcationPoint>
 where
-    F: Fn(f64, f64) -> f64,   // map(r, x) -> x'
-    DF: Fn(f64, f64) -> f64,  // deriv(r, x) -> f'(x)
+    F: Fn(f64, f64) -> f64,  // map(r, x) -> x'
+    DF: Fn(f64, f64) -> f64, // deriv(r, x) -> f'(x)
 {
     let (r_min, r_max) = param_range;
     let dr = (r_max - r_min) / steps as f64;
@@ -174,7 +174,10 @@ mod tests {
         let deriv = |r: f64, x: f64| r * (1.0 - 2.0 * x);
         let bifs = detect_bifurcations_1d(map, deriv, (2.5, 4.0), 200, 5000, 0.1);
         // Should detect transitions near r ≈ 3.57 (onset of chaos)
-        assert!(!bifs.is_empty(), "Should detect bifurcations in logistic map");
+        assert!(
+            !bifs.is_empty(),
+            "Should detect bifurcations in logistic map"
+        );
     }
 
     #[test]
@@ -208,6 +211,10 @@ mod tests {
         let bifs = detect_hopf_bifurcation(system, (-1.0, 1.0), 200);
         assert_eq!(bifs.len(), 1);
         assert_eq!(bifs[0].bif_type, BifurcationType::Hopf);
-        assert!((bifs[0].parameter).abs() < 0.05, "Hopf should be near 0, got {}", bifs[0].parameter);
+        assert!(
+            (bifs[0].parameter).abs() < 0.05,
+            "Hopf should be near 0, got {}",
+            bifs[0].parameter
+        );
     }
 }
