@@ -2,11 +2,11 @@
 
 /// First Feigenbaum constant: δ ≈ 4.6692...
 /// Ratio between successive bifurcation parameter intervals.
-pub const FEIGENBAUM_DELTA: f64 = 4.66920160910299067185;
+pub const FEIGENBAUM_DELTA: f64 = 4.669_201_609_102_99;
 
 /// Second Feigenbaum constant: α ≈ 2.5029...
 /// Ratio between successive period-doubling scales in state space.
-pub const FEIGENBAUM_ALPHA: f64 = 2.50290787509589282228;
+pub const FEIGENBAUM_ALPHA: f64 = 2.502_907_875_095_892_6;
 
 /// Find the period-doubling bifurcation points of the logistic map.
 ///
@@ -68,8 +68,8 @@ pub fn verify_feigenbaum_delta() -> f64 {
     let r4 = 3.564407;   // period 8 -> 16
 
     // δ from r2, r3, r4
-    let delta = (r3 - r2) / (r4 - r3);
-    delta
+    
+    (r3 - r2) / (r4 - r3)
 }
 
 /// Compute the superstable orbit parameter for period 2^n in the logistic map.

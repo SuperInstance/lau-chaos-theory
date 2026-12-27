@@ -144,11 +144,9 @@ where
         let det = jac[0][0] * jac[1][1] - jac[0][1] * jac[1][0];
         let disc = trace * trace - 4.0 * det;
 
-        let real_part = if disc >= 0.0 {
-            trace / 2.0
-        } else {
-            trace / 2.0 // real part of complex eigenvalues
-        };
+        // For a real 2x2 matrix the real part of a complex conjugate pair is
+        // also half the trace, so both branches agree.
+        let real_part = trace / 2.0;
 
         if let Some(prev) = prev_real_part {
             // Detect when real part crosses zero with complex eigenvalues (disc < 0)
