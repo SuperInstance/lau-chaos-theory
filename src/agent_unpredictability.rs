@@ -66,8 +66,8 @@ pub fn analyze_scalar_unpredictability(
     let topo_entropy = topological_entropy(&symbols, 5.min(series.len() / 2));
 
     // Predictability score: combination of LE and entropy
-    let le_component = (le / 2.0).min(1.0).max(0.0);
-    let entropy_component = (entropy_rate / 2.0f64.ln()).min(1.0).max(0.0);
+    let le_component = (le / 2.0).clamp(0.0, 1.0);
+    let entropy_component = (entropy_rate / 2.0f64.ln()).clamp(0.0, 1.0);
     let unpredictability = 0.5 * le_component + 0.5 * entropy_component;
 
     let chaotic = le > 0.0;
@@ -83,7 +83,7 @@ pub fn analyze_scalar_unpredictability(
         lyapunov_exponent: le,
         is_chaotic: chaotic,
         correlation_dim: None,
-        entropy_rate: entropy_rate,
+        entropy_rate,
         topological_entropy: topo_entropy,
         unpredictability_score: unpredictability,
         description,
