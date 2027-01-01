@@ -1,9 +1,5 @@
-//! # lau-chaos-theory
-//!
-//! Chaos theory and nonlinear dynamics: Lyapunov exponents, fractal dimensions,
-//! bifurcation analysis, strange attractors, Poincaré sections, symbolic dynamics,
-//! period-doubling cascades, fractal generation, and agent unpredictability analysis.
-
+#![doc = include_str!("../README.md")]
+#![forbid(unsafe_code)]
 pub mod agent_unpredictability;
 pub mod attractors;
 pub mod bifurcation;

@@ -142,7 +142,7 @@ impl Default for HenonHeilesParams {
 }
 
 /// Integrate Hénon-Heiles using RK4.
-/// State: [x, y, px, py]
+/// State: \[x, y, px, py\]
 pub fn henon_heiles_integrate(
     params: &HenonHeilesParams,
     x0: [f64; 4],

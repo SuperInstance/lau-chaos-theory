@@ -1,4 +1,6 @@
 [package]
+readme = "README.md"
+documentation = "https://docs.rs/lau-chaos-theory"
 name = "lau-chaos-theory"
 version = "0.2.0"
 exclude = ["AGENT.md", "memory/"]
