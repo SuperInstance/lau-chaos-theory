@@ -2,6 +2,27 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Iteration counts above this are lowered to it.
+const MAX_ITER: usize = 10_000_000;
+/// Largest grid, in points.
+const MAX_PIXELS: usize = 1 << 24;
+
+fn grid_ok(width: usize, height: usize, max_iter: usize) -> bool {
+    let pixels = width.saturating_mul(height);
+    (1..=MAX_PIXELS).contains(&pixels)
+        && width <= MAX_PIXELS
+        && height <= MAX_PIXELS
+        && pixels.saturating_mul(max_iter.min(MAX_ITER)) <= 10_000_000_000
+}
+
+fn not_a_point() -> FractalResult {
+    FractalResult {
+        in_set: false,
+        iterations: None,
+        smooth_escape: None,
+    }
+}
+
 /// Result of a fractal membership test.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FractalResult {
@@ -18,16 +39,19 @@ pub struct FractalResult {
 /// Iterates z_{n+1} = z_n^2 + c starting from z_0 = 0.
 /// Returns after `max_iter` iterations if the orbit hasn't escaped.
 pub fn mandelbrot(c_re: f64, c_im: f64, max_iter: usize) -> FractalResult {
+    if [c_re, c_im].iter().any(|v| !v.is_finite()) {
+        return not_a_point();
+    }
     let mut z_re = 0.0_f64;
     let mut z_im = 0.0_f64;
 
-    for i in 0..max_iter {
+    for i in 0..max_iter.min(MAX_ITER) {
         let z_re2 = z_re * z_re;
         let z_im2 = z_im * z_im;
         if z_re2 + z_im2 > 4.0 {
             // Escaped — compute smooth iteration count
             let log_zn = (z_re2 + z_im2).ln() / 2.0;
-            let nu = (log_zn / 2.0_f64.ln()).ln();
+            let nu = (log_zn / 2.0_f64.ln()).ln() / 2.0_f64.ln();
             let smooth = i as f64 + 1.0 - nu;
             return FractalResult {
                 in_set: false,
@@ -50,15 +74,18 @@ pub fn mandelbrot(c_re: f64, c_im: f64, max_iter: usize) -> FractalResult {
 ///
 /// Iterates z_{n+1} = z_n^2 + c.
 pub fn julia(z_re: f64, z_im: f64, c_re: f64, c_im: f64, max_iter: usize) -> FractalResult {
+    if [z_re, z_im, c_re, c_im].iter().any(|v| !v.is_finite()) {
+        return not_a_point();
+    }
     let mut zr = z_re;
     let mut zi = z_im;
 
-    for i in 0..max_iter {
+    for i in 0..max_iter.min(MAX_ITER) {
         let zr2 = zr * zr;
         let zi2 = zi * zi;
         if zr2 + zi2 > 4.0 {
             let log_zn = (zr2 + zi2).ln() / 2.0;
-            let nu = (log_zn / 2.0_f64.ln()).ln();
+            let nu = (log_zn / 2.0_f64.ln()).ln() / 2.0_f64.ln();
             let smooth = i as f64 + 1.0 - nu;
             return FractalResult {
                 in_set: false,
@@ -85,19 +112,22 @@ pub fn mandelbrot_grid(
     width: usize,
     height: usize,
     max_iter: usize,
-) -> Vec<Vec<Option<usize>>> {
+) -> Option<Vec<Vec<Option<usize>>>> {
+    if !grid_ok(width, height, max_iter) {
+        return None;
+    }
     let mut grid = Vec::with_capacity(height);
     for row in 0..height {
-        let y = y_range.0 + (y_range.1 - y_range.0) * row as f64 / (height - 1) as f64;
+        let y = y_range.0 + (y_range.1 - y_range.0) * row as f64 / (height - 1).max(1) as f64;
         let mut row_data = Vec::with_capacity(width);
         for col in 0..width {
-            let x = x_range.0 + (x_range.1 - x_range.0) * col as f64 / (width - 1) as f64;
+            let x = x_range.0 + (x_range.1 - x_range.0) * col as f64 / (width - 1).max(1) as f64;
             let result = mandelbrot(x, y, max_iter);
             row_data.push(result.iterations);
         }
         grid.push(row_data);
     }
-    grid
+    Some(grid)
 }
 
 /// Compute a grid of Julia set escape times.
@@ -109,32 +139,38 @@ pub fn julia_grid(
     width: usize,
     height: usize,
     max_iter: usize,
-) -> Vec<Vec<Option<usize>>> {
+) -> Option<Vec<Vec<Option<usize>>>> {
+    if !grid_ok(width, height, max_iter) {
+        return None;
+    }
     let mut grid = Vec::with_capacity(height);
     for row in 0..height {
-        let y = y_range.0 + (y_range.1 - y_range.0) * row as f64 / (height - 1) as f64;
+        let y = y_range.0 + (y_range.1 - y_range.0) * row as f64 / (height - 1).max(1) as f64;
         let mut row_data = Vec::with_capacity(width);
         for col in 0..width {
-            let x = x_range.0 + (x_range.1 - x_range.0) * col as f64 / (width - 1) as f64;
+            let x = x_range.0 + (x_range.1 - x_range.0) * col as f64 / (width - 1).max(1) as f64;
             let result = julia(x, y, c_re, c_im, max_iter);
             row_data.push(result.iterations);
         }
         grid.push(row_data);
     }
-    grid
+    Some(grid)
 }
 
 /// Burning Ship fractal: z_{n+1} = (|Re(z_n)| + i|Im(z_n)|)^2 + c
 pub fn burning_ship(c_re: f64, c_im: f64, max_iter: usize) -> FractalResult {
+    if [c_re, c_im].iter().any(|v| !v.is_finite()) {
+        return not_a_point();
+    }
     let mut z_re = 0.0_f64;
     let mut z_im = 0.0_f64;
 
-    for i in 0..max_iter {
+    for i in 0..max_iter.min(MAX_ITER) {
         let z_re2 = z_re * z_re;
         let z_im2 = z_im * z_im;
         if z_re2 + z_im2 > 4.0 {
             let log_zn = (z_re2 + z_im2).ln() / 2.0;
-            let nu = (log_zn / 2.0_f64.ln()).ln();
+            let nu = (log_zn / 2.0_f64.ln()).ln() / 2.0_f64.ln();
             let smooth = i as f64 + 1.0 - nu;
             return FractalResult {
                 in_set: false,
@@ -224,7 +260,7 @@ mod tests {
 
     #[test]
     fn test_mandelbrot_grid() {
-        let grid = mandelbrot_grid((-2.0, 1.0), (-1.5, 1.5), 100, 100, 50);
+        let grid = mandelbrot_grid((-2.0, 1.0), (-1.5, 1.5), 100, 100, 50).unwrap();
         assert_eq!(grid.len(), 100);
         assert_eq!(grid[0].len(), 100);
         // Center point should be in set

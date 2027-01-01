@@ -10,7 +10,7 @@ averages, because in chaos theory the estimator *is* the claim.
 
 ```toml
 [dependencies]
-lau-chaos-theory = "0.1.1"
+lau-chaos-theory = "0.2"
 ```
 
 ## Why it exists
@@ -33,11 +33,10 @@ regression tests.
 **Lyapunov exponents.** For a 1-D map, $\lambda = \lim_N \frac1N\sum
 \ln|f'(x_n)|$; `lyapunov_exponent_map(f, df, x0, n)` discards the first
 $n/10$ iterates as transient and averages $\ln|f'|$ over the next $n$.
-Iterates where $f'(x)=0$ contribute nothing to the sum (they are
-skipped, not $-\infty$) — for superstable orbits the estimate is
-therefore biased upward, and $\lambda = -\infty$ is never returned. If
-the orbit escapes to non-finite values, the average over the iterates
-seen so far is returned. For the logistic map at $r=4$ the exact value
+An iterate where $f'(x)=0$ contributes $\ln 0 = -\infty$: a superstable
+orbit yields $-\infty$ rather than a silently biased finite number. If
+the orbit escapes to non-finite values, NaN is returned, not a partial
+average. For the logistic map at $r=4$ the exact value
 is $\ln 2 \approx 0.6931$; the estimator converges to it as $1/\sqrt n$
 fluctuations allow. Multi-dimensional maps and flows use the QR method:
 propagate tangent vectors through Jacobians, reorthonormalise by QR,
@@ -126,10 +125,10 @@ Modules: `sensitivity`, `fractal_dimension`, `bifurcation`,
 `fractal_gen`, `agent_unpredictability`; re-exported at the root.
 Inputs are closures (`Fn(f64) -> f64` maps/derivatives,
 `Fn(&DVector) -> (DVector, DMatrix)` for flows), parameter structs with
-`Default`, and point slices. Failure modes: no error types — escaping
-orbits, empty inputs, and degenerate scales return partial averages,
-zeros, or NaN as documented per function; check finiteness of results
-you depend on.
+`Default`, and point slices. Failure modes: bad or oversized input is refused —
+empty inputs, escaping orbits, degenerate scales and iteration counts
+over the documented caps return NaN, `None`, or empty trajectories;
+check finiteness of results you depend on.
 
 ## Honest limitations
 

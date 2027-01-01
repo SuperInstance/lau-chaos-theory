@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Longest trajectory. Asking for more gives an empty one.
+pub const MAX_STEPS: usize = 10_000_000;
+
 /// Lorenz system parameters.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LorenzParams {
@@ -263,6 +266,9 @@ fn chua_rhs(alpha: f64, beta: f64, m0: f64, m1: f64, s: &[f64; 3]) -> [f64; 3] {
 /// Hénon map (discrete 2D attractor).
 pub fn henon_map(a: f64, b: f64, x0: [f64; 2], n: usize) -> Vec<[f64; 2]> {
     let mut state = x0;
+    if n > MAX_STEPS {
+        return Vec::new();
+    }
     let mut trajectory = Vec::with_capacity(n);
     for _ in 0..n {
         let xn = 1.0 - a * state[0] * state[0] + b * state[1];

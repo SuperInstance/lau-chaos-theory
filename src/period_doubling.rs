@@ -12,19 +12,28 @@ pub const FEIGENBAUM_ALPHA: f64 = 2.502_907_875_095_892_6;
 ///
 /// Returns the parameter values where period doubling occurs.
 pub fn logistic_bifurcation_points(r_min: f64, r_max: f64, resolution: usize) -> Vec<f64> {
+    if !(r_min < r_max && (r_max - r_min).is_finite()) || !(1..=100_000).contains(&resolution) {
+        return Vec::new();
+    }
     let dr = (r_max - r_min) / resolution as f64;
     let mut points = Vec::new();
-    let mut prev_period = 0usize;
+    // Last parameter at which a period was found, and that period.
+    let mut last: Option<(f64, usize)> = None;
 
     for i in 0..=resolution {
         let r = r_min + dr * i as f64;
-        let period = detect_period(r, 1000, 200);
-        if prev_period > 0 && period != prev_period && period > prev_period {
-            points.push(r - dr * 0.5);
+        let period = detect_period(r, 10_000, 200);
+        if period == 0 {
+            // Close to a doubling the orbit settles too slowly to tell.
+            continue;
         }
-        prev_period = period;
+        if let Some((at, before)) = last {
+            if period == 2 * before {
+                points.push((at + r) / 2.0);
+            }
+        }
+        last = Some((r, period));
     }
-
     points
 }
 
@@ -56,13 +65,18 @@ fn detect_period(r: f64, transient: usize, test: usize) -> usize {
 /// δ_n = (r_n - r_{n-1}) / (r_{n+1} - r_n)
 pub fn estimate_feigenbaum_delta(bif_points: &[f64]) -> f64 {
     if bif_points.len() < 3 {
-        return 0.0;
+        return f64::NAN;
     }
     let n = bif_points.len() - 2;
     let rn = bif_points[n];
     let rn_1 = bif_points[n - 1];
     let rn1 = bif_points[n + 1];
-    (rn - rn_1) / (rn1 - rn)
+    let ratio = (rn - rn_1) / (rn1 - rn);
+    if ratio.is_finite() {
+        ratio
+    } else {
+        f64::NAN
+    }
 }
 
 /// Verify Feigenbaum universality: compute δ for the logistic map at known bifurcation points.
@@ -83,25 +97,39 @@ pub fn verify_feigenbaum_delta() -> f64 {
 /// A superstable orbit occurs when the critical point x=0.5 maps back to itself
 /// after 2^n iterations.
 pub fn superstable_parameter(period_power: u32) -> f64 {
-    let target_period = 1usize << period_power;
-    let r_min = 2.5;
-    let r_max = 4.0;
-    let steps = 100000;
-    let dr = (r_max - r_min) / steps as f64;
-
-    let mut best_r = 0.0;
-    let mut best_err = f64::INFINITY;
-
-    for i in 0..=steps {
-        let r = r_min + dr * i as f64;
-        let err = superstable_error(r, target_period);
-        if err < best_err {
-            best_err = err;
-            best_r = r;
-        }
+    // Past period 256 the roots are closer than the search can separate.
+    if period_power > 8 {
+        return f64::NAN;
     }
+    if period_power == 0 {
+        return 2.0;
+    }
+    let period = 1usize << period_power;
+    let steps = 100_000;
+    let dr = 1.5 / steps as f64;
 
-    best_r
+    // The first root of f^p(1/2) = 1/2 whose orbit does not already close
+    // after p/2 steps.
+    let mut lo = 2.5;
+    for i in 1..=steps {
+        let hi = 2.5 + dr * i as f64;
+        if superstable_error(lo, period) * superstable_error(hi, period) <= 0.0 {
+            let (mut a, mut b) = (lo, hi);
+            for _ in 0..60 {
+                let mid = (a + b) / 2.0;
+                if superstable_error(a, period) * superstable_error(mid, period) <= 0.0 {
+                    b = mid;
+                } else {
+                    a = mid;
+                }
+            }
+            if superstable_error(a, period / 2).abs() > 1e-6 {
+                return a;
+            }
+        }
+        lo = hi;
+    }
+    f64::NAN
 }
 
 fn superstable_error(r: f64, period: usize) -> f64 {
@@ -109,7 +137,7 @@ fn superstable_error(r: f64, period: usize) -> f64 {
     for _ in 0..period {
         x = r * x * (1.0 - x);
     }
-    (x - 0.5).abs()
+    x - 0.5
 }
 
 #[cfg(test)]

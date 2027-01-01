@@ -42,20 +42,21 @@ pub fn analyze_scalar_unpredictability(
     series: &[f64],
     partition_boundaries: Vec<f64>,
 ) -> UnpredictabilityReport {
+    let unknown = |description: &str| UnpredictabilityReport {
+        lyapunov_exponent: f64::NAN,
+        is_chaotic: false,
+        correlation_dim: None,
+        entropy_rate: f64::NAN,
+        topological_entropy: f64::NAN,
+        unpredictability_score: f64::NAN,
+        description: description.to_string(),
+    };
     if series.len() < 10 {
-        return UnpredictabilityReport {
-            lyapunov_exponent: 0.0,
-            is_chaotic: false,
-            correlation_dim: None,
-            entropy_rate: 0.0,
-            topological_entropy: 0.0,
-            unpredictability_score: 0.0,
-            description: "Insufficient data".to_string(),
-        };
+        return unknown("Insufficient data");
     }
-
-    // Estimate Lyapunov exponent using nearest-neighbor divergence
-    let le = estimate_lyapunov_from_series(series);
+    if series.iter().any(|x| !x.is_finite()) {
+        return unknown("The series has values that are not finite numbers");
+    }
 
     // Symbolic encoding
     let partition = Partition::new(partition_boundaries);
@@ -65,18 +66,31 @@ pub fn analyze_scalar_unpredictability(
     let entropy_rate = shannon_entropy_rate(&symbols);
     let topo_entropy = topological_entropy(&symbols, 5.min(series.len() / 2));
 
-    // Predictability score: combination of LE and entropy
-    let le_component = (le / 2.0).clamp(0.0, 1.0);
-    let entropy_component = (entropy_rate / 2.0f64.ln()).clamp(0.0, 1.0);
-    let unpredictability = 0.5 * le_component + 0.5 * entropy_component;
+    let period = exact_period(series);
+    // Estimate the exponent from the divergence of near neighbours
+    let le = match period {
+        Some(_) => f64::NAN,
+        None => estimate_lyapunov_from_series(series),
+    };
+    let chaotic = le > CHAOS_THRESHOLD;
 
-    let chaotic = le > 0.0;
-    let description = if chaotic {
-        "Chaotic behavior detected — sensitive dependence on initial conditions".to_string()
-    } else if le > -0.5 {
-        "Borderline behavior — near transition to chaos".to_string()
+    let score = if period.is_some() {
+        0.0
+    } else if le.is_nan() {
+        f64::NAN
     } else {
-        "Regular/predictable behavior".to_string()
+        let le_component = (le / 2.0).clamp(0.0, 1.0);
+        let entropy_component = (entropy_rate / 2.0f64.ln()).clamp(0.0, 1.0);
+        0.5 * le_component + 0.5 * entropy_component
+    };
+
+    let description = match period {
+        Some(p) => format!("Repeats with period {p}"),
+        None if le.is_nan() => "Not known: too few near neighbours".to_string(),
+        None if chaotic => {
+            "Nearby states diverge: chaos, or noise, which this cannot tell apart".to_string()
+        }
+        None => "No clear divergence of nearby states".to_string(),
     };
 
     UnpredictabilityReport {
@@ -85,70 +99,60 @@ pub fn analyze_scalar_unpredictability(
         correlation_dim: None,
         entropy_rate,
         topological_entropy: topo_entropy,
-        unpredictability_score: unpredictability,
+        unpredictability_score: score,
         description,
     }
 }
 
-/// Estimate the maximum Lyapunov exponent from a scalar time series
-/// using the Rosenstein et al. method (nearest-neighbor divergence).
+/// Smallest exponent, in nats per step, that is reported as chaos.
+const CHAOS_THRESHOLD: f64 = 0.1;
+
+fn spread(series: &[f64]) -> f64 {
+    let lo = series.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = series.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    hi - lo
+}
+
+/// The period, if the whole series repeats at least three times over.
+fn exact_period(series: &[f64]) -> Option<usize> {
+    let tol = 1e-8 * spread(series);
+    (1..=(series.len() / 3).min(1000))
+        .find(|&p| (p..series.len()).all(|i| (series[i] - series[i - p]).abs() <= tol))
+}
+
+/// Mean of ln(d1/d0) over pairs of nearest neighbours, where a state is two
+/// successive values. NaN if there are too few near pairs to say.
 fn estimate_lyapunov_from_series(series: &[f64]) -> f64 {
     let n = series.len();
-    if n < 20 {
-        return 0.0;
+    let range = spread(series);
+    if n < 20 || !(range > 0.0 && range.is_finite()) {
+        return f64::NAN;
     }
-
-    let mut min_dist = f64::INFINITY;
-    for i in 1..n {
-        let d = (series[i] - series[i - 1]).abs();
-        if d > 0.0 && d < min_dist {
-            min_dist = d;
-        }
-    }
-
-    // Estimate local divergence rate
-    let mut divergences = Vec::new();
-    let max_lag = n / 4;
-
-    for i in 0..n.saturating_sub(max_lag) {
-        // Find nearest neighbor
-        let mut best_j = None;
-        let mut best_dist = f64::INFINITY;
-        for j in 0..n.saturating_sub(max_lag) {
-            if (j as isize - i as isize).unsigned_abs() < 5 {
-                continue;
-            }
-            let d = (series[i] - series[j]).abs();
-            if d < best_dist && d > 0.0 {
-                best_dist = d;
-                best_j = Some(j);
-            }
-        }
-
-        if let Some(j) = best_j {
-            let mut sum = 0.0;
-            let mut count = 0;
-            for k in 1..max_lag {
-                if i + k < n && j + k < n {
-                    let dist = (series[i + k] - series[j + k]).abs();
-                    if dist > 0.0 {
-                        sum += dist.ln();
-                        count += 1;
-                    }
-                }
-            }
-            if count > 0 {
-                divergences.push(sum / count as f64);
+    let dist = |i: usize, j: usize| (series[i] - series[j]).hypot(series[i - 1] - series[j - 1]);
+    let (near, tiny) = (0.1 * range, 1e-10 * range);
+    // At most about 2000 query points, so long series stay quick.
+    let stride = (n / 2000).max(1);
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for i in (1..n - 1).step_by(stride) {
+        let nearest = (1..n - 1)
+            .filter(|&j| i.abs_diff(j) >= 5)
+            .map(|j| (dist(i, j), j))
+            .filter(|&(d, _)| d > tiny && d < near)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d0, j)) = nearest {
+            let d1 = dist(i + 1, j + 1);
+            if d1 > 0.0 {
+                sum += (d1 / d0).ln();
+                count += 1;
             }
         }
     }
-
-    if divergences.is_empty() {
-        return 0.0;
+    if count < 10 {
+        f64::NAN
+    } else {
+        sum / count as f64
     }
-
-    let avg_div: f64 = divergences.iter().sum::<f64>() / divergences.len() as f64;
-    avg_div / max_lag as f64
 }
 
 /// Agent behavior profile — summary statistics for monitoring.
@@ -174,12 +178,12 @@ pub enum BehavioralRegime {
 /// Build an agent behavior profile from a scalar time series.
 pub fn build_agent_profile(series: &[f64]) -> AgentProfile {
     let n = series.len() as f64;
-    if n < 3.0 {
+    if n < 3.0 || series.iter().any(|x| !x.is_finite()) {
         return AgentProfile {
-            variance: 0.0,
-            autocorrelation_lag1: 0.0,
-            entropy_rate: 0.0,
-            unpredictability_score: 0.0,
+            variance: f64::NAN,
+            autocorrelation_lag1: f64::NAN,
+            entropy_rate: f64::NAN,
+            unpredictability_score: f64::NAN,
             behavioral_regime: BehavioralRegime::Unknown,
         };
     }
@@ -199,23 +203,13 @@ pub fn build_agent_profile(series: &[f64]) -> AgentProfile {
     }
     let acf1 = if den.abs() > 1e-15 { num / den } else { 0.0 };
 
-    // Determine regime
-    let min_val = series.iter().cloned().fold(f64::INFINITY, f64::min);
-    let max_val = series.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let range = max_val - min_val;
-
     let report = analyze_scalar_unpredictability(series, vec![mean]);
 
-    let regime = if variance < 1e-10 {
-        BehavioralRegime::FixedPoint
-    } else if !report.is_chaotic && acf1.abs() > 0.8 {
-        BehavioralRegime::Periodic
-    } else if report.is_chaotic {
-        BehavioralRegime::Chaotic
-    } else if acf1.abs() < 0.3 && range > 0.0 {
-        BehavioralRegime::Quasiperiodic
-    } else {
-        BehavioralRegime::Unknown
+    let regime = match exact_period(series) {
+        Some(1) => BehavioralRegime::FixedPoint,
+        Some(_) => BehavioralRegime::Periodic,
+        None if report.is_chaotic => BehavioralRegime::Chaotic,
+        None => BehavioralRegime::Unknown,
     };
 
     AgentProfile {
@@ -274,7 +268,7 @@ mod tests {
     fn test_insufficient_data() {
         let series = vec![1.0, 2.0];
         let report = analyze_scalar_unpredictability(&series, vec![1.5]);
-        assert_eq!(report.unpredictability_score, 0.0);
+        assert!(report.unpredictability_score.is_nan());
     }
 
     #[test]

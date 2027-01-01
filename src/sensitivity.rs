@@ -2,6 +2,9 @@
 
 use nalgebra::{DMatrix, DVector};
 
+/// Most iterations or steps an exponent estimate runs. More gives NaN.
+const MAX_ITER: usize = 100_000_000;
+
 /// Compute the Lyapunov exponent for a 1D map x_{n+1} = f(x_n).
 ///
 /// Uses the formula: λ = (1/N) Σ ln|f'(x_n)|
@@ -10,18 +13,21 @@ where
     F: Fn(f64) -> f64,
     G: Fn(f64) -> f64,
 {
+    if n == 0 || n > MAX_ITER {
+        return f64::NAN;
+    }
     let mut x = x0;
-    let mut sum = 0.0;
-    let transient = n / 10;
-    for i in 0..(n + transient) {
-        let deriv = df(x);
-        if i >= transient && deriv.abs() > 0.0 {
-            sum += deriv.abs().ln();
-        }
+    for _ in 0..n / 10 {
         x = f(x);
-        if i >= transient && !x.is_finite() {
-            return sum / (i - transient + 1) as f64;
+    }
+    let mut sum = 0.0;
+    for _ in 0..n {
+        if !x.is_finite() {
+            return f64::NAN;
         }
+        // A zero derivative gives -inf: the orbit is superstable.
+        sum += df(x).abs().ln();
+        x = f(x);
     }
     sum / n as f64
 }
@@ -35,35 +41,33 @@ where
     G: Fn(&DVector<f64>) -> (DVector<f64>, DMatrix<f64>),
 {
     let dim = x0.nrows();
+    let unknown = vec![f64::NAN; dim];
+    if n == 0 || n > MAX_ITER {
+        return unknown;
+    }
     let mut x = x0.clone();
     let mut q = DMatrix::<f64>::identity(dim, dim);
     let mut sums = vec![0.0f64; dim];
-
     let transient = n / 10;
 
     for i in 0..(n + transient) {
         let (x_new, jac) = f(&x);
+        if x_new.nrows() != dim || jac.nrows() != dim || jac.ncols() != dim {
+            return unknown;
+        }
         x = x_new;
-        let j_q = jac * &q;
-        let qr = j_q.qr();
-        let q_new = qr.q();
+        let qr = (jac * &q).qr();
         let r = qr.r();
+        q = qr.q();
+        if !x.iter().all(|v| v.is_finite()) {
+            return unknown;
+        }
         if i >= transient {
-            for j in 0..dim {
-                let diag = r[(j, j)].abs();
-                if diag > 0.0 {
-                    sums[j] += diag.ln();
-                }
+            for (j, sum) in sums.iter_mut().enumerate() {
+                *sum += r[(j, j)].abs().ln();
             }
         }
-        q = q_new;
-
-        if i >= transient && !x.iter().all(|v| v.is_finite()) {
-            let count = (i - transient + 1) as f64;
-            return sums.iter().map(|s| s / count).collect();
-        }
     }
-
     sums.iter().map(|s| s / n as f64).collect()
 }
 
@@ -82,61 +86,75 @@ where
     F: Fn(&DVector<f64>) -> (DVector<f64>, DMatrix<f64>),
 {
     let dim = x0.nrows();
+    let unknown = vec![f64::NAN; dim];
+    if !(dt > 0.0 && dt.is_finite()) || renorm_interval == 0 || n_steps == 0 || n_steps > MAX_ITER {
+        return unknown;
+    }
+    let fits = |dx: &DVector<f64>, j: &DMatrix<f64>| {
+        dx.nrows() == dim && j.nrows() == dim && j.ncols() == dim
+    };
     let mut x = x0.clone();
     let mut q = DMatrix::<f64>::identity(dim, dim);
     let mut sums = vec![0.0f64; dim];
-    let mut renorm_count = 0usize;
 
-    // Transient
-    let transient = n_steps / 10;
-    for _ in 0..transient {
-        let (dx, _) = f(&x);
+    // Transient (Euler steps, only to approach the attractor)
+    for _ in 0..n_steps / 10 {
+        let (dx, j) = f(&x);
+        if !fits(&dx, &j) {
+            return unknown;
+        }
         x += &(dx * dt);
     }
 
     for step in 0..n_steps {
-        // Integrate the variational equations using RK4
-        let (dx1, jac1) = f(&x);
-        let x2 = &x + &(dx1.clone() * (dt * 0.5));
-        let (dx2, jac2) = f(&x2);
-        let x3 = &x + &(dx2.clone() * (dt * 0.5));
-        let (dx3, jac3) = f(&x3);
-        let x4 = &x + &(dx3.clone() * dt);
-        let (dx4, jac4) = f(&x4);
+        // RK4 on the state and on the tangent vectors together
+        let (dx1, j1) = f(&x);
+        if !fits(&dx1, &j1) {
+            return unknown;
+        }
+        let k1 = &j1 * &q;
+        let (dx2, j2) = f(&(&x + &dx1 * (dt * 0.5)));
+        if !fits(&dx2, &j2) {
+            return unknown;
+        }
+        let k2 = &j2 * (&q + &k1 * (dt * 0.5));
+        let (dx3, j3) = f(&(&x + &dx2 * (dt * 0.5)));
+        if !fits(&dx3, &j3) {
+            return unknown;
+        }
+        let k3 = &j3 * (&q + &k2 * (dt * 0.5));
+        let (dx4, j4) = f(&(&x + &dx3 * dt));
+        if !fits(&dx4, &j4) {
+            return unknown;
+        }
+        let k4 = &j4 * (&q + &k3 * dt);
 
-        // Update state with RK4
-        let dx = &(dx1 * 1.0) + &(dx2 * 2.0) + &(dx3 * 2.0) + &dx4;
-        x += &(dx * (dt / 6.0));
+        x += &((dx1 + dx2 * 2.0 + dx3 * 2.0 + dx4) * (dt / 6.0));
+        q += (k1 + k2 * 2.0 + k3 * 2.0 + k4) * (dt / 6.0);
+        if !x.iter().chain(q.iter()).all(|v| v.is_finite()) {
+            return unknown;
+        }
 
-        // Average Jacobian for variational update
-        let avg_jac = &jac1 + &jac2 * 2.0 + &jac3 * 2.0 + &jac4;
-        let avg_jac = avg_jac * (1.0 / 6.0);
-
-        // Update tangent vectors: dq/dt = J * q
-        let dq = &avg_jac * &q;
-        q += &(dq * dt);
-
-        // Reorthonormalize
-        if (step + 1) % renorm_interval == 0 {
+        // Reorthonormalize, and once more at the very end
+        if (step + 1) % renorm_interval == 0 || step + 1 == n_steps {
             let qr = q.qr();
             let r = qr.r();
-            for j in 0..dim {
-                let diag = r[(j, j)].abs();
-                if diag > 0.0 {
-                    sums[j] += diag.ln();
-                }
+            for (j, sum) in sums.iter_mut().enumerate() {
+                *sum += r[(j, j)].abs().ln();
             }
             q = qr.q();
-            renorm_count += 1;
         }
     }
 
-    let total_time = renorm_count as f64 * (renorm_interval as f64 * dt);
+    let total_time = n_steps as f64 * dt;
     sums.iter().map(|s| s / total_time).collect()
 }
 
 /// Maximum Lyapunov exponent (convenience wrapper).
 pub fn max_lyapunov(exponents: &[f64]) -> f64 {
+    if exponents.is_empty() || exponents.iter().any(|x| x.is_nan()) {
+        return f64::NAN;
+    }
     exponents.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
 }
 
@@ -147,24 +165,30 @@ pub fn is_chaotic(exponents: &[f64]) -> bool {
 
 /// Kaplan-Yorke dimension estimate from Lyapunov spectrum.
 pub fn kaplan_yorke_dimension(exponents: &[f64]) -> f64 {
+    if exponents.is_empty() || exponents.iter().any(|x| x.is_nan()) {
+        return f64::NAN;
+    }
     let mut sorted: Vec<f64> = exponents.to_vec();
-    sorted.sort_by(|a, b| b.partial_cmp(a).unwrap());
+    sorted.sort_by(|a, b| b.total_cmp(a));
+
+    // j = how many of the largest exponents have a non-negative sum
     let mut sum = 0.0f64;
     let mut j = 0usize;
-    for (i, &exp) in sorted.iter().enumerate() {
-        let new_sum = sum + exp;
-        if new_sum >= 0.0 {
-            sum = new_sum;
-            j = i;
+    for &exp in &sorted {
+        if sum + exp >= 0.0 {
+            sum += exp;
+            j += 1;
         } else {
             break;
         }
     }
-    if j + 1 < sorted.len() {
-        let d_ky = (j as f64) + 1.0 + sum / sorted[j + 1].abs();
-        d_ky.max(0.0)
+
+    if j == 0 {
+        0.0
+    } else if j < sorted.len() {
+        j as f64 + sum / sorted[j].abs()
     } else {
-        j as f64 + 1.0
+        j as f64
     }
 }
 
